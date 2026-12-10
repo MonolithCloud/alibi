@@ -36,7 +36,6 @@
   "link text": "連結文字",
   "Markdown files": "Markdown 檔案",
   "New file %1": "新檔案 %1",
-  "New Window": "開新視窗",
   "Next Match in Find": "尋找下一個",
   "Only local files can be opened.": "只能開啟本機檔案。",
   "Only local files can be saved.": "只能儲存本機檔案。",
@@ -63,11 +62,10 @@
   "Start writing": "開始寫作",
   "Strikethrough": "刪除線",
   "There is no document to print.": "沒有可列印的文件。",
-  "This file changed outside Omawrite.": "此檔案已在 Omawrite 以外變更。",
-  "This file changed outside Omawrite. Reloading will discard your changes.": "此檔案已在 Omawrite 以外變更。重新載入將捨棄您的變更。",
-  "This file was removed outside Omawrite. Keep your text as an unsaved document?": "此檔案已在 Omawrite 以外移除。要將您的文字保留為未儲存的文件嗎？",
+  "This file changed outside Alibi.": "此檔案已在 Alibi 以外變更。",
+  "This file changed outside Alibi. Reloading will discard your changes.": "此檔案已在 Alibi 以外變更。重新載入將捨棄您的變更。",
+  "This file was removed outside Alibi. Keep your text as an unsaved document?": "此檔案已在 Alibi 以外移除。要將您的文字保留為未儲存的文件嗎？",
   "Undo": "復原",
   "Unsaved changes": "未儲存的變更",
-  "Untitled": "未命名",
-  "Write": "寫作"
+  "Untitled": "未命名"
 }

@@ -36,7 +36,6 @@
   "link text": "teks tautan",
   "Markdown files": "Berkas Markdown",
   "New file %1": "Berkas baru %1",
-  "New Window": "Jendela baru",
   "Next Match in Find": "Kecocokan berikutnya",
   "Only local files can be opened.": "Hanya berkas lokal yang dapat dibuka.",
   "Only local files can be saved.": "Hanya berkas lokal yang dapat disimpan.",
@@ -63,11 +62,10 @@
   "Start writing": "Mulai menulis",
   "Strikethrough": "Coret",
   "There is no document to print.": "Tidak ada dokumen untuk dicetak.",
-  "This file changed outside Omawrite.": "Berkas ini diubah di luar Omawrite.",
-  "This file changed outside Omawrite. Reloading will discard your changes.": "Berkas ini diubah di luar Omawrite. Memuat ulang akan membuang perubahan Anda.",
-  "This file was removed outside Omawrite. Keep your text as an unsaved document?": "Berkas ini dihapus di luar Omawrite. Pertahankan teks Anda sebagai dokumen yang belum disimpan?",
+  "This file changed outside Alibi.": "Berkas ini diubah di luar Alibi.",
+  "This file changed outside Alibi. Reloading will discard your changes.": "Berkas ini diubah di luar Alibi. Memuat ulang akan membuang perubahan Anda.",
+  "This file was removed outside Alibi. Keep your text as an unsaved document?": "Berkas ini dihapus di luar Alibi. Pertahankan teks Anda sebagai dokumen yang belum disimpan?",
   "Undo": "Urungkan",
   "Unsaved changes": "Perubahan belum disimpan",
-  "Untitled": "Tanpa judul",
-  "Write": "Tulis"
+  "Untitled": "Tanpa judul"
 }

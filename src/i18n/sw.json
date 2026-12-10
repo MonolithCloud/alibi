@@ -37,7 +37,6 @@
   "link text": "maandishi ya kiungo",
   "Markdown files": "Faili za Markdown",
   "New file %1": "Faili mpya %1",
-  "New Window": "Dirisha jipya",
   "Next Match in Find": "Linganisho linalofuata katika utafutaji",
   "Only local files can be opened.": "Ni faili za ndani pekee zinazoweza kufunguliwa.",
   "Only local files can be saved.": "Ni faili za ndani pekee zinazoweza kuhifadhiwa.",
@@ -64,11 +63,10 @@
   "Start writing": "Anza kuandika",
   "Strikethrough": "Mstari katikati",
   "There is no document to print.": "Hakuna hati ya kuchapisha.",
-  "This file changed outside Omawrite.": "Faili hii imebadilishwa nje ya Omawrite.",
-  "This file changed outside Omawrite. Reloading will discard your changes.": "Faili hii imebadilishwa nje ya Omawrite. Kupakia upya kutatupa mabadiliko yako.",
-  "This file was removed outside Omawrite. Keep your text as an unsaved document?": "Faili hii imeondolewa nje ya Omawrite. Ubakize maandishi yako kama hati ambayo haijahifadhiwa?",
+  "This file changed outside Alibi.": "Faili hii imebadilishwa nje ya Alibi.",
+  "This file changed outside Alibi. Reloading will discard your changes.": "Faili hii imebadilishwa nje ya Alibi. Kupakia upya kutatupa mabadiliko yako.",
+  "This file was removed outside Alibi. Keep your text as an unsaved document?": "Faili hii imeondolewa nje ya Alibi. Ubakize maandishi yako kama hati ambayo haijahifadhiwa?",
   "Undo": "Tendua",
   "Unsaved changes": "Mabadiliko ambayo hayajahifadhiwa",
-  "Untitled": "Haina jina",
-  "Write": "Andika"
+  "Untitled": "Haina jina"
 }

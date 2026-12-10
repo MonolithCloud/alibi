@@ -37,7 +37,6 @@
   "link text": "linkin teksti",
   "Markdown files": "Markdown-tiedostot",
   "New file %1": "Uusi tiedosto %1",
-  "New Window": "Uusi ikkuna",
   "Next Match in Find": "Seuraava osuma",
   "Only local files can be opened.": "Vain paikallisia tiedostoja voi avata.",
   "Only local files can be saved.": "Vain paikallisia tiedostoja voi tallentaa.",
@@ -64,11 +63,10 @@
   "Start writing": "Aloita kirjoittaminen",
   "Strikethrough": "Yliviivaus",
   "There is no document to print.": "Ei tulostettavaa asiakirjaa.",
-  "This file changed outside Omawrite.": "Tiedostoa muutettiin Omawriten ulkopuolella.",
-  "This file changed outside Omawrite. Reloading will discard your changes.": "Tiedostoa muutettiin Omawriten ulkopuolella. Uudelleenlataus hylkää muutoksesi.",
-  "This file was removed outside Omawrite. Keep your text as an unsaved document?": "Tiedosto poistettiin Omawriten ulkopuolella. Säilytetäänkö teksti tallentamattomana asiakirjana?",
+  "This file changed outside Alibi.": "Tiedostoa muutettiin Alibin ulkopuolella.",
+  "This file changed outside Alibi. Reloading will discard your changes.": "Tiedostoa muutettiin Alibin ulkopuolella. Uudelleenlataus hylkää muutoksesi.",
+  "This file was removed outside Alibi. Keep your text as an unsaved document?": "Tiedosto poistettiin Alibin ulkopuolella. Säilytetäänkö teksti tallentamattomana asiakirjana?",
   "Undo": "Kumoa",
   "Unsaved changes": "Tallentamattomat muutokset",
-  "Untitled": "Nimetön",
-  "Write": "Kirjoita"
+  "Untitled": "Nimetön"
 }

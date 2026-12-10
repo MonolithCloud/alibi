@@ -37,7 +37,6 @@
   "link text": "lingi tekst",
   "Markdown files": "Markdowni failid",
   "New file %1": "Uus fail %1",
-  "New Window": "Uus aken",
   "Next Match in Find": "Järgmine vaste otsingus",
   "Only local files can be opened.": "Avada saab ainult kohalikke faile.",
   "Only local files can be saved.": "Salvestada saab ainult kohalikke faile.",
@@ -64,11 +63,10 @@
   "Start writing": "Alusta kirjutamist",
   "Strikethrough": "Läbikriipsutus",
   "There is no document to print.": "Pole dokumenti, mida printida.",
-  "This file changed outside Omawrite.": "Seda faili muudeti väljaspool Omawrite'i.",
-  "This file changed outside Omawrite. Reloading will discard your changes.": "Seda faili muudeti väljaspool Omawrite'i. Uuesti laadimine hülgab sinu muudatused.",
-  "This file was removed outside Omawrite. Keep your text as an unsaved document?": "See fail eemaldati väljaspool Omawrite'i. Kas jätta tekst alles salvestamata dokumendina?",
+  "This file changed outside Alibi.": "Seda faili muudeti väljaspool Alibi'i.",
+  "This file changed outside Alibi. Reloading will discard your changes.": "Seda faili muudeti väljaspool Alibi'i. Uuesti laadimine hülgab sinu muudatused.",
+  "This file was removed outside Alibi. Keep your text as an unsaved document?": "See fail eemaldati väljaspool Alibi'i. Kas jätta tekst alles salvestamata dokumendina?",
   "Undo": "Võta tagasi",
   "Unsaved changes": "Salvestamata muudatused",
-  "Untitled": "Nimetu",
-  "Write": "Kirjutamine"
+  "Untitled": "Nimetu"
 }

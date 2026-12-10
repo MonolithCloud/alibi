@@ -1,4 +1,32 @@
-# Omawrite
+# Alibi
+
+A Markdown writing app for a vault of plain-text notes that syncs between Linux and Android.
+
+Alibi is a fork of [Omawrite](https://github.com/omacom/omawrite) by David Heinemeier Hansson (MIT licence, see `LICENSE`).
+The sections below still describe Omawrite's behaviour and are updated as Alibi diverges.
+
+## What Alibi adds
+
+- **Vault:** one folder holds every note (set in `~/.config/Omacom/alibi.conf`, `[vault] path=`; `ALIBI_VAULT` overrides it for one run). A sidebar on the left shows its notes and folders.
+- **Tabs:** notes open in tabs, which come back on the next start.
+- **Outline:** the headings of the note in front, on the right.
+- **Writing helpers:** todos continue on Enter, `Ctrl+Enter` adds or ticks a box, `Ctrl+Alt+1…6` sets a heading level.
+- **Sync:** Syncthing's state in the footer; conflict copies (`*.sync-conflict-*`) listed under their note. The sync tool sits behind `SyncProvider` (`src/syncprovider.h`), so it can be replaced.
+- **Safety net:** removed notes go to `.alibi/trash/`, text about to be replaced is copied to `.alibi/backups/` (keep `.alibi` out of sync).
+
+| Key | Action |
+|---|---|
+| `Ctrl+N` | New note, in a new tab |
+| `Ctrl+W` / `Ctrl+Shift+T` | Close tab / reopen the last closed one |
+| `Ctrl+Tab`, `Ctrl+PgDown` / `Ctrl+Shift+Tab`, `Ctrl+PgUp` | Next / previous tab |
+| `Ctrl+1` … `Ctrl+9` | Go to a tab (9 is the last) |
+| `Ctrl+\` / `Ctrl+Shift+O` | Show or hide the notes / the outline |
+| `Ctrl+Shift+E` | Go to the notes list (arrows, Enter, F2 rename, Delete trash) |
+| `Ctrl+Enter` | Todo: add or tick a box |
+| `Ctrl+Alt+1…6` / `Ctrl+Alt+0` | Heading level / plain paragraph |
+| `Ctrl+Shift+F` | Font |
+
+## Omawrite (upstream)
 
 A dead-simple Markdown writing app built with Qt Quick and C++ that automatically follows system dark/light mode.
 

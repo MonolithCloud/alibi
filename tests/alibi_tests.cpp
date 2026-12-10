@@ -144,7 +144,7 @@ private:
     QtMessageHandler m_previous = nullptr;
 };
 
-// Omawrite's sources, beside the tests.
+// Alibi's sources, beside the tests.
 static QString sourceFolder() {
     return QFileInfo(QFINDTESTDATA("../src/Main.qml")).absolutePath();
 }
@@ -331,7 +331,7 @@ static QStringList catalogProblems(const QString &folder) {
     return problems;
 }
 
-class OmawriteTest : public QObject {
+class AlibiTest : public QObject {
     Q_OBJECT
 
 private slots:
@@ -445,11 +445,11 @@ private slots:
 
     void answersHelpBeforeOpeningAWindow() {
         const QString usage = Cli::usage();
-        QVERIFY(usage.contains(QStringLiteral("omawrite [FILE]")));
+        QVERIFY(usage.contains(QStringLiteral("alibi [FILE]")));
         QVERIFY(usage.contains(QStringLiteral("-h, --help")));
 
         const auto answer = [](const QStringList &arguments) {
-            return Cli::handleArguments(QStringList{QStringLiteral("omawrite")} + arguments);
+            return Cli::handleArguments(QStringList{QStringLiteral("alibi")} + arguments);
         };
         QCOMPARE(answer({QStringLiteral("--help")}), std::optional<int>(0));
         QCOMPARE(answer({QStringLiteral("-h")}), std::optional<int>(0));
@@ -1146,7 +1146,7 @@ private slots:
         QMetaObject::invokeMethod(dialog, "close");
     }
 
-    void togglesTheFontPickerFromItsButton() {
+    void togglesTheFontPickerFromItsShortcut() {
         const QString mainQmlPath = QFINDTESTDATA("../src/Main.qml");
         QVERIFY(!mainQmlPath.isEmpty());
 
@@ -1160,15 +1160,18 @@ private slots:
         QVERIFY(window);
         window->show();
         QVERIFY(QTest::qWaitForWindowExposed(window));
-        auto *button = window->findChild<QQuickItem *>(QStringLiteral("fontButton"));
+        // Alibi: the footer has no font button; the picker is on Ctrl+Shift+F.
         QObject *picker = window->findChild<QObject *>(QStringLiteral("fontPicker"));
-        QVERIFY(button && picker);
+        QVERIFY(picker);
+        QVERIFY(!window->findChild<QObject *>(QStringLiteral("fontButton")));
+        window->requestActivate();
+        QVERIFY(QTest::qWaitForWindowActive(window));
 
-        const QPoint center = button->mapToScene(
-            QPointF(button->width() / 2, button->height() / 2)).toPoint();
-        QTest::mouseClick(window, Qt::LeftButton, Qt::NoModifier, center);
+        QTest::keyClick(window, Qt::Key_F, Qt::ControlModifier | Qt::ShiftModifier);
         QTRY_VERIFY(picker->property("opened").toBool());
-        QTest::mouseClick(window, Qt::LeftButton, Qt::NoModifier, center);
+        // While its filter has the keyboard, Qt keeps window shortcuts away
+        // from the popup, so Escape is what closes it.
+        QTest::keyClick(window, Qt::Key_Escape);
         QTRY_VERIFY(!picker->property("visible").toBool());
     }
 
@@ -2429,7 +2432,7 @@ private slots:
         QCOMPARE(step(QStringLiteral("😀\nb"), 3, -1), 2);
     }
 
-    void savesAndOpensFromFooterButtons() {
+    void hasNoFooterButtons() {
         const QString mainQmlPath = QFINDTESTDATA("../src/Main.qml");
         QVERIFY(!mainQmlPath.isEmpty());
 
@@ -2445,18 +2448,9 @@ private slots:
         QVERIFY(!window->findChild<QObject *>(QStringLiteral("renderedPreview")));
         QVERIFY(!window->findChild<QObject *>(QStringLiteral("modeToggle")));
 
-        QObject *saveButton = window->findChild<QObject *>(QStringLiteral("saveButton"));
-        QObject *openButton = window->findChild<QObject *>(QStringLiteral("openButton"));
-        QVERIFY(saveButton);
-        QVERIFY(openButton);
-
-        QSignalSpy saveDialogSpy(&backend, &Backend::saveDialogRequested);
-        QVERIFY(QMetaObject::invokeMethod(saveButton, "clicked"));
-        QCOMPARE(saveDialogSpy.count(), 1);
-
-        QSignalSpy openDialogSpy(&backend, &Backend::openDialogRequested);
-        QVERIFY(QMetaObject::invokeMethod(openButton, "clicked"));
-        QCOMPARE(openDialogSpy.count(), 1);
+        // Alibi: no Save or Open buttons in the footer; Ctrl+S and Ctrl+O remain.
+        QVERIFY(!window->findChild<QObject *>(QStringLiteral("saveButton")));
+        QVERIFY(!window->findChild<QObject *>(QStringLiteral("openButton")));
     }
 
     void portalFilePickerOpensSavesAndClosesOnDestroy() {
@@ -2470,12 +2464,12 @@ private slots:
         QVERIFY(daemon.waitForReadyRead(5000));
         const QString address = QString::fromUtf8(daemon.readLine()).trimmed();
         QDBusConnection serviceBus =
-            QDBusConnection::connectToBus(address, QStringLiteral("omawrite-portal-service"));
+            QDBusConnection::connectToBus(address, QStringLiteral("alibi-portal-service"));
         QDBusConnection clientBus =
-            QDBusConnection::connectToBus(address, QStringLiteral("omawrite-portal-client"));
+            QDBusConnection::connectToBus(address, QStringLiteral("alibi-portal-client"));
         const auto cleanup = qScopeGuard([&] {
-            QDBusConnection::disconnectFromBus(QStringLiteral("omawrite-portal-client"));
-            QDBusConnection::disconnectFromBus(QStringLiteral("omawrite-portal-service"));
+            QDBusConnection::disconnectFromBus(QStringLiteral("alibi-portal-client"));
+            QDBusConnection::disconnectFromBus(QStringLiteral("alibi-portal-service"));
             daemon.kill();
             daemon.waitForFinished();
         });
@@ -4349,7 +4343,7 @@ private slots:
         }
         QCOMPARE(readFile(path), QByteArray());
 
-        // The file moves on before Omawrite comes back.
+        // The file moves on before Alibi comes back.
         writeFile(path, "newer on disk");
 
         // Earlier tests may have left drafts of their own; claim until ours.
@@ -4645,5 +4639,5 @@ private:
     QTemporaryDir m_settingsDirectory;
 };
 
-QTEST_MAIN(OmawriteTest)
-#include "omawrite_tests.moc"
+QTEST_MAIN(AlibiTest)
+#include "alibi_tests.moc"

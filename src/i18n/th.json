@@ -36,7 +36,6 @@
   "link text": "ข้อความลิงก์",
   "Markdown files": "ไฟล์ Markdown",
   "New file %1": "ไฟล์ใหม่ %1",
-  "New Window": "หน้าต่างใหม่",
   "Next Match in Find": "ผลการค้นหาถัดไป",
   "Only local files can be opened.": "เปิดได้เฉพาะไฟล์ในเครื่องเท่านั้น",
   "Only local files can be saved.": "บันทึกได้เฉพาะไฟล์ในเครื่องเท่านั้น",
@@ -63,11 +62,10 @@
   "Start writing": "เริ่มเขียน",
   "Strikethrough": "ขีดฆ่า",
   "There is no document to print.": "ไม่มีเอกสารให้พิมพ์",
-  "This file changed outside Omawrite.": "ไฟล์นี้ถูกเปลี่ยนแปลงภายนอก Omawrite",
-  "This file changed outside Omawrite. Reloading will discard your changes.": "ไฟล์นี้ถูกเปลี่ยนแปลงภายนอก Omawrite การโหลดใหม่จะทิ้งการเปลี่ยนแปลงของคุณ",
-  "This file was removed outside Omawrite. Keep your text as an unsaved document?": "ไฟล์นี้ถูกลบภายนอก Omawrite ต้องการเก็บข้อความของคุณไว้เป็นเอกสารที่ยังไม่ได้บันทึกหรือไม่",
+  "This file changed outside Alibi.": "ไฟล์นี้ถูกเปลี่ยนแปลงภายนอก Alibi",
+  "This file changed outside Alibi. Reloading will discard your changes.": "ไฟล์นี้ถูกเปลี่ยนแปลงภายนอก Alibi การโหลดใหม่จะทิ้งการเปลี่ยนแปลงของคุณ",
+  "This file was removed outside Alibi. Keep your text as an unsaved document?": "ไฟล์นี้ถูกลบภายนอก Alibi ต้องการเก็บข้อความของคุณไว้เป็นเอกสารที่ยังไม่ได้บันทึกหรือไม่",
   "Undo": "เลิกทำ",
   "Unsaved changes": "การเปลี่ยนแปลงที่ยังไม่ได้บันทึก",
-  "Untitled": "ไม่มีชื่อ",
-  "Write": "เขียน"
+  "Untitled": "ไม่มีชื่อ"
 }

@@ -90,6 +90,13 @@ public:
     Q_INVOKABLE void decreaseTextSize();
     Q_INVOKABLE void resetTextSize();
     Q_INVOKABLE void holdAutoSave(bool held);
+    // Alibi: saves pending edits now, when auto-save would have saved them
+    // anyway, so the window can switch notes without asking. False when
+    // there is something only the writer can decide (an outside change,
+    // an untitled draft); the window then asks as Omawrite does.
+    Q_INVOKABLE bool flushAutoSave();
+    // Alibi: empties the editor and lets go of its file, for the last tab.
+    Q_INVOKABLE void closeDocument();
     Q_INVOKABLE void printDocument();
     Q_INVOKABLE void copyAsHtml();
     Q_INVOKABLE void newWindow();
@@ -129,9 +136,12 @@ signals:
     void saveSucceeded();
     void fileOpened();
     void externalChangeDetected(bool deleted, bool locallyModified);
+    // Alibi: text that is about to be lost (unsaved edits on a reload, the
+    // file's own version before it is overwritten), so the vault can keep it.
+    void aboutToDiscard(const QString &filePath, const QString &text, const QString &reason);
 
 private:
-    friend class OmawriteTest;
+    friend class AlibiTest;
 
     void loadDocumentText(const QString &text);
     qreal steppedTextZoom(int direction) const;

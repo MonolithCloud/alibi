@@ -37,7 +37,6 @@
   "link text": "teksto ng link",
   "Markdown files": "Mga Markdown file",
   "New file %1": "Bagong file %1",
-  "New Window": "Bagong window",
   "Next Match in Find": "Susunod na tugma",
   "Only local files can be opened.": "Mga lokal na file lang ang mabubuksan.",
   "Only local files can be saved.": "Mga lokal na file lang ang mase-save.",
@@ -64,11 +63,10 @@
   "Start writing": "Magsimulang magsulat",
   "Strikethrough": "Strikethrough",
   "There is no document to print.": "Walang dokumentong ipi-print.",
-  "This file changed outside Omawrite.": "Nagbago ang file na ito sa labas ng Omawrite.",
-  "This file changed outside Omawrite. Reloading will discard your changes.": "Nagbago ang file na ito sa labas ng Omawrite. Mawawala ang mga pagbabago mo kapag ni-reload ito.",
-  "This file was removed outside Omawrite. Keep your text as an unsaved document?": "Inalis ang file na ito sa labas ng Omawrite. Panatilihin ang teksto mo bilang hindi na-save na dokumento?",
+  "This file changed outside Alibi.": "Nagbago ang file na ito sa labas ng Alibi.",
+  "This file changed outside Alibi. Reloading will discard your changes.": "Nagbago ang file na ito sa labas ng Alibi. Mawawala ang mga pagbabago mo kapag ni-reload ito.",
+  "This file was removed outside Alibi. Keep your text as an unsaved document?": "Inalis ang file na ito sa labas ng Alibi. Panatilihin ang teksto mo bilang hindi na-save na dokumento?",
   "Undo": "I-undo",
   "Unsaved changes": "Mga hindi na-save na pagbabago",
-  "Untitled": "Walang pamagat",
-  "Write": "Sumulat"
+  "Untitled": "Walang pamagat"
 }

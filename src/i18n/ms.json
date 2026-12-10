@@ -36,7 +36,6 @@
   "link text": "teks pautan",
   "Markdown files": "Fail Markdown",
   "New file %1": "Fail baharu %1",
-  "New Window": "Tetingkap baharu",
   "Next Match in Find": "Padanan seterusnya dalam carian",
   "Only local files can be opened.": "Hanya fail setempat boleh dibuka.",
   "Only local files can be saved.": "Hanya fail setempat boleh disimpan.",
@@ -63,11 +62,10 @@
   "Start writing": "Mula menulis",
   "Strikethrough": "Garis lorek",
   "There is no document to print.": "Tiada dokumen untuk dicetak.",
-  "This file changed outside Omawrite.": "Fail ini telah diubah di luar Omawrite.",
-  "This file changed outside Omawrite. Reloading will discard your changes.": "Fail ini telah diubah di luar Omawrite. Memuat semula akan membuang perubahan anda.",
-  "This file was removed outside Omawrite. Keep your text as an unsaved document?": "Fail ini telah dibuang di luar Omawrite. Kekalkan teks anda sebagai dokumen yang belum disimpan?",
+  "This file changed outside Alibi.": "Fail ini telah diubah di luar Alibi.",
+  "This file changed outside Alibi. Reloading will discard your changes.": "Fail ini telah diubah di luar Alibi. Memuat semula akan membuang perubahan anda.",
+  "This file was removed outside Alibi. Keep your text as an unsaved document?": "Fail ini telah dibuang di luar Alibi. Kekalkan teks anda sebagai dokumen yang belum disimpan?",
   "Undo": "Buat asal",
   "Unsaved changes": "Perubahan belum disimpan",
-  "Untitled": "Tanpa tajuk",
-  "Write": "Tulis"
+  "Untitled": "Tanpa tajuk"
 }

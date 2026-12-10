@@ -39,7 +39,6 @@
   "link text": "текст ссылки",
   "Markdown files": "Файлы Markdown",
   "New file %1": "Новый файл %1",
-  "New Window": "Новое окно",
   "Next Match in Find": "Следующее совпадение в поиске",
   "Only local files can be opened.": "Открывать можно только локальные файлы.",
   "Only local files can be saved.": "Сохранять можно только локальные файлы.",
@@ -66,11 +65,10 @@
   "Start writing": "Начните писать",
   "Strikethrough": "Зачёркнутый",
   "There is no document to print.": "Нет документа для печати.",
-  "This file changed outside Omawrite.": "Этот файл был изменён вне Omawrite.",
-  "This file changed outside Omawrite. Reloading will discard your changes.": "Этот файл был изменён вне Omawrite. Перезагрузка отменит ваши изменения.",
-  "This file was removed outside Omawrite. Keep your text as an unsaved document?": "Этот файл был удалён вне Omawrite. Оставить текст как несохранённый документ?",
+  "This file changed outside Alibi.": "Этот файл был изменён вне Alibi.",
+  "This file changed outside Alibi. Reloading will discard your changes.": "Этот файл был изменён вне Alibi. Перезагрузка отменит ваши изменения.",
+  "This file was removed outside Alibi. Keep your text as an unsaved document?": "Этот файл был удалён вне Alibi. Оставить текст как несохранённый документ?",
   "Undo": "Отменить",
   "Unsaved changes": "Несохранённые изменения",
-  "Untitled": "Без названия",
-  "Write": "Письмо"
+  "Untitled": "Без названия"
 }

@@ -41,7 +41,6 @@
   "link text": "نص الرابط",
   "Markdown files": "ملفات Markdown",
   "New file %1": "ملف جديد %1",
-  "New Window": "نافذة جديدة",
   "Next Match in Find": "التطابق التالي في البحث",
   "Only local files can be opened.": "يمكن فتح الملفات المحلية فقط.",
   "Only local files can be saved.": "يمكن حفظ الملفات المحلية فقط.",
@@ -68,11 +67,10 @@
   "Start writing": "ابدأ الكتابة",
   "Strikethrough": "يتوسطه خط",
   "There is no document to print.": "لا يوجد مستند للطباعة.",
-  "This file changed outside Omawrite.": "تغيّر هذا الملف خارج Omawrite.",
-  "This file changed outside Omawrite. Reloading will discard your changes.": "تغيّر هذا الملف خارج Omawrite. ستؤدي إعادة التحميل إلى تجاهل تغييراتك.",
-  "This file was removed outside Omawrite. Keep your text as an unsaved document?": "أُزيل هذا الملف خارج Omawrite. هل تريد الإبقاء على نصك كمستند غير محفوظ؟",
+  "This file changed outside Alibi.": "تغيّر هذا الملف خارج Alibi.",
+  "This file changed outside Alibi. Reloading will discard your changes.": "تغيّر هذا الملف خارج Alibi. ستؤدي إعادة التحميل إلى تجاهل تغييراتك.",
+  "This file was removed outside Alibi. Keep your text as an unsaved document?": "أُزيل هذا الملف خارج Alibi. هل تريد الإبقاء على نصك كمستند غير محفوظ؟",
   "Undo": "تراجع",
   "Unsaved changes": "تغييرات غير محفوظة",
-  "Untitled": "بلا عنوان",
-  "Write": "كتابة"
+  "Untitled": "بلا عنوان"
 }

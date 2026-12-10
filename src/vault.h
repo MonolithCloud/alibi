@@ -1,0 +1,125 @@
+#pragma once
+
+#include <QAbstractListModel>
+#include <QDateTime>
+#include <QFileSystemWatcher>
+#include <QList>
+#include <QSet>
+#include <QString>
+#include <QTimer>
+#include <QUrl>
+#include <QVariantMap>
+
+class SyncProvider;
+
+// The folder every note lives in, shown as a tree flattened into rows (a
+// folder's rows follow it while it is expanded), so a plain ListView can show
+// it and walk it from the keyboard. It follows the disk on its own: anything
+// another app or a sync tool changes shows up without asking.
+//
+// Nothing in the vault is ever deleted outright. Removing a note moves it to
+// .alibi/trash, and text Alibi is about to throw away (unsaved edits on a
+// reload, a version about to be overwritten) is copied to .alibi/backups
+// first. .alibi is left out of sync and kept per device.
+class Vault : public QAbstractListModel {
+    Q_OBJECT
+    Q_PROPERTY(QString path READ path NOTIFY pathChanged)
+    // Empty while the vault is usable, otherwise "missing", "notFolder" or
+    // "notWritable", which the window turns into words.
+    Q_PROPERTY(QString problem READ problem NOTIFY problemChanged)
+    // Goes up whenever the rows change, so a binding over entryAt() redoes itself.
+    Q_PROPERTY(int revision READ revision NOTIFY revisionChanged)
+
+public:
+    enum Role {
+        NameRole = Qt::UserRole + 1,
+        PathRole,
+        FolderRole,
+        DepthRole,
+        ExpandedRole,
+        // The file name of the note a conflict copy belongs to, or empty.
+        ConflictOfRole,
+        // How many conflict copies a note has waiting.
+        ConflictsRole,
+        ModifiedRole,
+    };
+
+    struct Entry {
+        QString name;
+        QString path;
+        bool folder = false;
+        int depth = 0;
+        bool expanded = false;
+        QString conflictOf;
+        int conflicts = 0;
+        QDateTime modified;
+        bool operator==(const Entry &other) const;
+    };
+
+    explicit Vault(SyncProvider *sync, QObject *parent = nullptr);
+
+    QString path() const { return m_path; }
+    QString problem() const { return m_problem; }
+    int revision() const { return m_revision; }
+    void setPath(const QString &path);
+
+    // The folder Alibi uses when none has been chosen.
+    static QString defaultPath();
+    static bool isNoteName(const QString &fileName);
+
+    int rowCount(const QModelIndex &parent = {}) const override;
+    QVariant data(const QModelIndex &index, int role) const override;
+    QHash<int, QByteArray> roleNames() const override;
+    const QList<Entry> &entries() const { return m_entries; }
+
+    Q_INVOKABLE bool contains(const QString &path) const;
+    Q_INVOKABLE int rowOf(const QString &path) const;
+    // A row's roles by name, or an empty map past the end.
+    Q_INVOKABLE QVariantMap entryAt(int row) const;
+    // The folder a new note goes into when this row is selected: the row
+    // itself for a folder, the note's own folder otherwise.
+    Q_INVOKABLE QString folderFor(const QString &path) const;
+    Q_INVOKABLE void setExpanded(const QString &path, bool expanded);
+    // Opens every folder above a note, so its row is there to select.
+    Q_INVOKABLE void reveal(const QString &path);
+    Q_INVOKABLE void createFolderIfMissing();
+    // Between the window's paths and the editor's URLs, which QML can't
+    // convert safely itself: a '#' or '?' in a name would end the path.
+    Q_INVOKABLE static QUrl urlFor(const QString &path) { return QUrl::fromLocalFile(path); }
+    Q_INVOKABLE static QString pathFor(const QUrl &url) { return url.isLocalFile() ? url.toLocalFile() : QString(); }
+
+    // Each returns the new path, or an empty string after reporting failed().
+    Q_INVOKABLE QString createNote(const QString &folder);
+    Q_INVOKABLE QString createFolder(const QString &parentFolder);
+    Q_INVOKABLE QString rename(const QString &path, const QString &newName);
+    Q_INVOKABLE bool moveToTrash(const QString &path);
+
+public slots:
+    // Keeps a copy of text that is about to be lost. The reason ends up in
+    // the backup's name ("unsaved", "replaced").
+    void backup(const QString &filePath, const QString &text, const QString &reason);
+    void rescan();
+
+signals:
+    void pathChanged();
+    void problemChanged();
+    void revisionChanged();
+    void failed(const QString &message);
+
+private:
+    QString relativePath(const QString &path) const;
+    QString uniqueName(const QString &folder, const QString &base, const QString &extension) const;
+    QString internalFolder(const QString &kind) const;
+    void scanFolder(const QString &folder, int depth, QList<Entry> &into, QStringList &folders) const;
+    void watch(const QStringList &folders);
+    void setProblem(const QString &problem);
+
+    SyncProvider *m_sync;
+    QString m_path;
+    QString m_problem;
+    QList<Entry> m_entries;
+    int m_revision = 0;
+    QSet<QString> m_expanded;
+    QFileSystemWatcher m_watcher;
+    QTimer m_rescanTimer;
+};

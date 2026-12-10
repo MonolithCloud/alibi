@@ -37,7 +37,6 @@
   "link text": "bağlantı metni",
   "Markdown files": "Markdown dosyaları",
   "New file %1": "Yeni dosya %1",
-  "New Window": "Yeni pencere",
   "Next Match in Find": "Aramada sonraki eşleşme",
   "Only local files can be opened.": "Yalnızca yerel dosyalar açılabilir.",
   "Only local files can be saved.": "Yalnızca yerel dosyalar kaydedilebilir.",
@@ -64,11 +63,10 @@
   "Start writing": "Yazmaya başlayın",
   "Strikethrough": "Üstü çizili",
   "There is no document to print.": "Yazdırılacak belge yok.",
-  "This file changed outside Omawrite.": "Bu dosya Omawrite dışında değiştirildi.",
-  "This file changed outside Omawrite. Reloading will discard your changes.": "Bu dosya Omawrite dışında değiştirildi. Yeniden yüklemek değişikliklerinizi silecek.",
-  "This file was removed outside Omawrite. Keep your text as an unsaved document?": "Bu dosya Omawrite dışında silindi. Metniniz kaydedilmemiş bir belge olarak tutulsun mu?",
+  "This file changed outside Alibi.": "Bu dosya Alibi dışında değiştirildi.",
+  "This file changed outside Alibi. Reloading will discard your changes.": "Bu dosya Alibi dışında değiştirildi. Yeniden yüklemek değişikliklerinizi silecek.",
+  "This file was removed outside Alibi. Keep your text as an unsaved document?": "Bu dosya Alibi dışında silindi. Metniniz kaydedilmemiş bir belge olarak tutulsun mu?",
   "Undo": "Geri al",
   "Unsaved changes": "Kaydedilmemiş değişiklikler",
-  "Untitled": "Adsız",
-  "Write": "Yaz"
+  "Untitled": "Adsız"
 }

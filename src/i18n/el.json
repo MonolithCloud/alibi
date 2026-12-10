@@ -37,7 +37,6 @@
   "link text": "κείμενο συνδέσμου",
   "Markdown files": "Αρχεία Markdown",
   "New file %1": "Νέο αρχείο %1",
-  "New Window": "Νέο παράθυρο",
   "Next Match in Find": "Επόμενο αποτέλεσμα αναζήτησης",
   "Only local files can be opened.": "Μόνο τοπικά αρχεία μπορούν να ανοιχτούν.",
   "Only local files can be saved.": "Μόνο τοπικά αρχεία μπορούν να αποθηκευτούν.",
@@ -64,11 +63,10 @@
   "Start writing": "Ξεκινήστε να γράφετε",
   "Strikethrough": "Διακριτή διαγραφή",
   "There is no document to print.": "Δεν υπάρχει έγγραφο για εκτύπωση.",
-  "This file changed outside Omawrite.": "Αυτό το αρχείο άλλαξε εκτός του Omawrite.",
-  "This file changed outside Omawrite. Reloading will discard your changes.": "Αυτό το αρχείο άλλαξε εκτός του Omawrite. Η επαναφόρτωση θα απορρίψει τις αλλαγές σας.",
-  "This file was removed outside Omawrite. Keep your text as an unsaved document?": "Αυτό το αρχείο αφαιρέθηκε εκτός του Omawrite. Να διατηρηθεί το κείμενό σας ως μη αποθηκευμένο έγγραφο;",
+  "This file changed outside Alibi.": "Αυτό το αρχείο άλλαξε εκτός του Alibi.",
+  "This file changed outside Alibi. Reloading will discard your changes.": "Αυτό το αρχείο άλλαξε εκτός του Alibi. Η επαναφόρτωση θα απορρίψει τις αλλαγές σας.",
+  "This file was removed outside Alibi. Keep your text as an unsaved document?": "Αυτό το αρχείο αφαιρέθηκε εκτός του Alibi. Να διατηρηθεί το κείμενό σας ως μη αποθηκευμένο έγγραφο;",
   "Undo": "Αναίρεση",
   "Unsaved changes": "Μη αποθηκευμένες αλλαγές",
-  "Untitled": "Χωρίς τίτλο",
-  "Write": "Γραφή"
+  "Untitled": "Χωρίς τίτλο"
 }

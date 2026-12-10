@@ -39,7 +39,6 @@
   "link text": "besedilo povezave",
   "Markdown files": "Datoteke Markdown",
   "New file %1": "Nova datoteka %1",
-  "New Window": "Novo okno",
   "Next Match in Find": "Naslednje ujemanje pri iskanju",
   "Only local files can be opened.": "Odpreti je mogoče le krajevne datoteke.",
   "Only local files can be saved.": "Shraniti je mogoče le krajevne datoteke.",
@@ -66,11 +65,10 @@
   "Start writing": "Začnite pisati",
   "Strikethrough": "Prečrtano",
   "There is no document to print.": "Ni dokumenta za tiskanje.",
-  "This file changed outside Omawrite.": "Ta datoteka je bila spremenjena zunaj Omawrite.",
-  "This file changed outside Omawrite. Reloading will discard your changes.": "Ta datoteka je bila spremenjena zunaj Omawrite. Ponovno nalaganje bo zavrglo vaše spremembe.",
-  "This file was removed outside Omawrite. Keep your text as an unsaved document?": "Ta datoteka je bila odstranjena zunaj Omawrite. Ali želite besedilo obdržati kot neshranjen dokument?",
+  "This file changed outside Alibi.": "Ta datoteka je bila spremenjena zunaj Alibi.",
+  "This file changed outside Alibi. Reloading will discard your changes.": "Ta datoteka je bila spremenjena zunaj Alibi. Ponovno nalaganje bo zavrglo vaše spremembe.",
+  "This file was removed outside Alibi. Keep your text as an unsaved document?": "Ta datoteka je bila odstranjena zunaj Alibi. Ali želite besedilo obdržati kot neshranjen dokument?",
   "Undo": "Razveljavi",
   "Unsaved changes": "Neshranjene spremembe",
-  "Untitled": "Neimenovano",
-  "Write": "Pisanje"
+  "Untitled": "Neimenovano"
 }

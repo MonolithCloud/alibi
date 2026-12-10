@@ -36,7 +36,6 @@
   "link text": "văn bản liên kết",
   "Markdown files": "Tệp Markdown",
   "New file %1": "Tệp mới %1",
-  "New Window": "Cửa sổ mới",
   "Next Match in Find": "Kết quả tìm tiếp theo",
   "Only local files can be opened.": "Chỉ có thể mở tệp cục bộ.",
   "Only local files can be saved.": "Chỉ có thể lưu tệp cục bộ.",
@@ -63,11 +62,10 @@
   "Start writing": "Bắt đầu viết",
   "Strikethrough": "Gạch ngang",
   "There is no document to print.": "Không có tài liệu để in.",
-  "This file changed outside Omawrite.": "Tệp này đã bị thay đổi bên ngoài Omawrite.",
-  "This file changed outside Omawrite. Reloading will discard your changes.": "Tệp này đã bị thay đổi bên ngoài Omawrite. Tải lại sẽ hủy các thay đổi của bạn.",
-  "This file was removed outside Omawrite. Keep your text as an unsaved document?": "Tệp này đã bị xóa bên ngoài Omawrite. Giữ văn bản của bạn dưới dạng tài liệu chưa lưu?",
+  "This file changed outside Alibi.": "Tệp này đã bị thay đổi bên ngoài Alibi.",
+  "This file changed outside Alibi. Reloading will discard your changes.": "Tệp này đã bị thay đổi bên ngoài Alibi. Tải lại sẽ hủy các thay đổi của bạn.",
+  "This file was removed outside Alibi. Keep your text as an unsaved document?": "Tệp này đã bị xóa bên ngoài Alibi. Giữ văn bản của bạn dưới dạng tài liệu chưa lưu?",
   "Undo": "Hoàn tác",
   "Unsaved changes": "Thay đổi chưa lưu",
-  "Untitled": "Chưa đặt tên",
-  "Write": "Viết"
+  "Untitled": "Chưa đặt tên"
 }

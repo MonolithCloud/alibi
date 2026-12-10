@@ -38,7 +38,6 @@
   "link text": "text odkazu",
   "Markdown files": "Súbory Markdown",
   "New file %1": "Nový súbor %1",
-  "New Window": "Nové okno",
   "Next Match in Find": "Ďalšia zhoda pri hľadaní",
   "Only local files can be opened.": "Otvoriť je možné iba lokálne súbory.",
   "Only local files can be saved.": "Uložiť je možné iba lokálne súbory.",
@@ -65,11 +64,10 @@
   "Start writing": "Začnite písať",
   "Strikethrough": "Prečiarknuté",
   "There is no document to print.": "Nie je žiadny dokument na tlač.",
-  "This file changed outside Omawrite.": "Tento súbor bol zmenený mimo Omawrite.",
-  "This file changed outside Omawrite. Reloading will discard your changes.": "Tento súbor bol zmenený mimo Omawrite. Opätovné načítanie zahodí vaše zmeny.",
-  "This file was removed outside Omawrite. Keep your text as an unsaved document?": "Tento súbor bol odstránený mimo Omawrite. Ponechať text ako neuložený dokument?",
+  "This file changed outside Alibi.": "Tento súbor bol zmenený mimo Alibi.",
+  "This file changed outside Alibi. Reloading will discard your changes.": "Tento súbor bol zmenený mimo Alibi. Opätovné načítanie zahodí vaše zmeny.",
+  "This file was removed outside Alibi. Keep your text as an unsaved document?": "Tento súbor bol odstránený mimo Alibi. Ponechať text ako neuložený dokument?",
   "Undo": "Späť",
   "Unsaved changes": "Neuložené zmeny",
-  "Untitled": "Bez názvu",
-  "Write": "Písanie"
+  "Untitled": "Bez názvu"
 }

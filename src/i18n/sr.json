@@ -38,7 +38,6 @@
   "link text": "текст везе",
   "Markdown files": "Markdown датотеке",
   "New file %1": "Нова датотека %1",
-  "New Window": "Нови прозор",
   "Next Match in Find": "Следеће подударање у претрази",
   "Only local files can be opened.": "Могу се отворити само локалне датотеке.",
   "Only local files can be saved.": "Могу се сачувати само локалне датотеке.",
@@ -65,11 +64,10 @@
   "Start writing": "Почните да пишете",
   "Strikethrough": "Прецртано",
   "There is no document to print.": "Нема документа за штампу.",
-  "This file changed outside Omawrite.": "Ова датотека је измењена изван програма Omawrite.",
-  "This file changed outside Omawrite. Reloading will discard your changes.": "Ова датотека је измењена изван програма Omawrite. Поновно учитавање ће одбацити ваше измене.",
-  "This file was removed outside Omawrite. Keep your text as an unsaved document?": "Ова датотека је уклоњена изван програма Omawrite. Задржати текст као несачуван документ?",
+  "This file changed outside Alibi.": "Ова датотека је измењена изван програма Alibi.",
+  "This file changed outside Alibi. Reloading will discard your changes.": "Ова датотека је измењена изван програма Alibi. Поновно учитавање ће одбацити ваше измене.",
+  "This file was removed outside Alibi. Keep your text as an unsaved document?": "Ова датотека је уклоњена изван програма Alibi. Задржати текст као несачуван документ?",
   "Undo": "Опозови",
   "Unsaved changes": "Несачуване измене",
-  "Untitled": "Без наслова",
-  "Write": "Писање"
+  "Untitled": "Без наслова"
 }

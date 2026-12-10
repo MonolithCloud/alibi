@@ -1,0 +1,717 @@
+// Alibi's own tests: the vault, the sync provider, and the window with a
+// vault in it. Omawrite's tests stay in alibi_tests.cpp, unchanged as far as
+// possible, so upstream changes to them merge cleanly.
+
+#include <QDir>
+#include <QJsonDocument>
+#include <QJsonObject>
+#include <QTcpServer>
+#include <QTcpSocket>
+#include <QFile>
+#include <QQmlComponent>
+#include <QQmlContext>
+#include <QQmlEngine>
+#include <QQuickStyle>
+#include <QQuickWindow>
+#include <QStandardPaths>
+#include <QTemporaryDir>
+#include <QtTest>
+
+#include "backend.h"
+#include "syncprovider.h"
+#include "tablist.h"
+#include "outline.h"
+#include "vault.h"
+
+namespace {
+
+bool write(const QString &path, const QByteArray &contents) {
+    QDir().mkpath(QFileInfo(path).absolutePath());
+    QFile file(path);
+    return file.open(QIODevice::WriteOnly) && file.write(contents) == contents.size();
+}
+
+QByteArray read(const QString &path) {
+    QFile file(path);
+    return file.open(QIODevice::ReadOnly) ? file.readAll() : QByteArray();
+}
+
+// The rows as "name@depth", which reads like the tree it shows.
+QStringList rows(const Vault &vault) {
+    QStringList out;
+    for (const Vault::Entry &entry : vault.entries())
+        out << QStringLiteral("%1@%2").arg(entry.name).arg(entry.depth);
+    return out;
+}
+
+// Just enough of Syncthing's REST API for SyncthingProvider: fixed answers
+// that a test changes, and an event stream that answers when told to.
+class FakeSyncthing : public QObject {
+public:
+    QJsonObject folder{{QStringLiteral("state"), QStringLiteral("idle")}};
+    QJsonObject connections{{QStringLiteral("connections"), QJsonObject{}}};
+    double completion = 100;
+    QTcpServer server;
+    QList<QTcpSocket *> waiting;
+    int nextEvent = 1;
+
+    FakeSyncthing() {
+        server.listen(QHostAddress::LocalHost);
+        connect(&server, &QTcpServer::newConnection, this, [this] {
+            while (QTcpSocket *socket = server.nextPendingConnection())
+                connect(socket, &QTcpSocket::readyRead, this, [this, socket] { answer(socket); });
+        });
+    }
+
+    // Wakes the event stream, as a change in Syncthing would.
+    void happen() {
+        const QList<QTcpSocket *> sockets = waiting;
+        waiting.clear();
+        for (QTcpSocket *socket : sockets)
+            reply(socket, QByteArrayLiteral("[{\"id\":") + QByteArray::number(nextEvent++)
+                              + QByteArrayLiteral(",\"type\":\"StateChanged\"}]"));
+    }
+
+private:
+    void answer(QTcpSocket *socket) {
+        const QByteArray request = socket->readAll();
+        // Header names are case-insensitive, and Qt writes this one "X-Api-Key".
+        if (!request.toLower().contains("x-api-key: key")) {
+            reply(socket, "{}", "403 Forbidden");
+            return;
+        }
+        const QByteArray path = request.split(' ').value(1);
+        if (path.startsWith("/rest/system/status"))
+            reply(socket, "{\"myID\":\"ME\"}");
+        else if (path.startsWith("/rest/db/status"))
+            reply(socket, QJsonDocument(folder).toJson());
+        else if (path.startsWith("/rest/system/connections"))
+            reply(socket, QJsonDocument(connections).toJson());
+        else if (path.startsWith("/rest/db/completion"))
+            reply(socket, QJsonDocument(QJsonObject{{QStringLiteral("completion"), completion}}).toJson());
+        else if (path.startsWith("/rest/events"))
+            waiting << socket;
+        else
+            reply(socket, "{}", "404 Not Found");
+    }
+
+    static void reply(QTcpSocket *socket, const QByteArray &body, const QByteArray &status = "200 OK") {
+        socket->write("HTTP/1.1 " + status + "\r\nContent-Type: application/json\r\nContent-Length: "
+                      + QByteArray::number(body.size()) + "\r\nConnection: close\r\n\r\n" + body);
+        socket->disconnectFromHost();
+    }
+};
+
+QString syncthingConfig(const QString &directory, quint16 port, const QString &folder) {
+    const QString path = directory + QStringLiteral("/config.xml");
+    write(path, QStringLiteral("<configuration version=\"37\">\n"
+                               "  <folder id=\"notes\" label=\"Notes\" path=\"%1\" type=\"sendreceive\">\n"
+                               "    <device id=\"ME\" introducedBy=\"\"></device>\n"
+                               "    <device id=\"PHONE\" introducedBy=\"\"></device>\n"
+                               "  </folder>\n"
+                               "  <folder id=\"other\" path=\"/elsewhere\"><device id=\"TABLET\"></device></folder>\n"
+                               "  <device id=\"ME\" name=\"laptop\"></device>\n"
+                               "  <device id=\"PHONE\" name=\"Phone\"></device>\n"
+                               "  <device id=\"TABLET\" name=\"Tablet\"></device>\n"
+                               "  <gui enabled=\"true\" tls=\"false\">\n"
+                               "    <address>127.0.0.1:%2</address>\n"
+                               "    <metricsWithoutAuth>false</metricsWithoutAuth>\n"
+                               "    <apikey>key</apikey>\n"
+                               "    <theme>default</theme>\n"
+                               "  </gui>\n"
+                               "  <defaults><folder id=\"\" path=\"%1\"><device id=\"X\"></device></folder></defaults>\n"
+                               "</configuration>\n")
+                    .arg(folder)
+                    .arg(port)
+                    .toUtf8());
+    return path;
+}
+
+} // namespace
+
+class VaultTest : public QObject {
+    Q_OBJECT
+
+private slots:
+    void initTestCase() {
+        // Settings and recovery drafts go to a throwaway home, never the user's.
+        QVERIFY(m_home.isValid());
+        qputenv("XDG_CONFIG_HOME", QFile::encodeName(m_home.filePath(QStringLiteral("config"))));
+        qputenv("XDG_DATA_HOME", QFile::encodeName(m_home.filePath(QStringLiteral("data"))));
+        QStandardPaths::setTestModeEnabled(true);
+        QCoreApplication::setOrganizationName(QStringLiteral("alibi-tests"));
+        QQuickStyle::setStyle(QStringLiteral("Material"));
+    }
+
+    void init() { QSettings().clear(); }
+
+    void syncthingNamesItsConflictCopies() {
+        SyncthingProvider sync;
+        QCOMPARE(sync.conflictOriginal(QStringLiteral("note.sync-conflict-20261210-201738-ABCD234.md")),
+                 QStringLiteral("note.md"));
+        QCOMPARE(sync.conflictOriginal(QStringLiteral("a.b.sync-conflict-20261210-201738-ABCD234.txt")),
+                 QStringLiteral("a.b.txt"));
+        QCOMPARE(sync.conflictOriginal(QStringLiteral("README.sync-conflict-20261210-201738-ABCD234")),
+                 QStringLiteral("README"));
+        QVERIFY(sync.conflictOriginal(QStringLiteral("note.md")).isEmpty());
+        QVERIFY(sync.conflictOriginal(QStringLiteral("note.sync-conflict-2026-ABCD234.md")).isEmpty());
+        QVERIFY(NoSyncProvider().conflictOriginal(QStringLiteral("note.sync-conflict-20261210-201738-ABCD234.md"))
+                    .isEmpty());
+    }
+
+    void readsSyncthingsConfig() {
+        QTemporaryDir dir;
+        const QString config = syncthingConfig(dir.path(), 8384, QStringLiteral("~/Notes"));
+        const auto found = SyncthingProvider::readConfig(config, QDir::homePath() + QStringLiteral("/Notes/"));
+        QCOMPARE(found.address, QStringLiteral("http://127.0.0.1:8384"));
+        QCOMPARE(found.apiKey, QStringLiteral("key"));
+        QCOMPARE(found.folderId, QStringLiteral("notes"));
+        QCOMPARE(found.folderDevices, (QStringList{QStringLiteral("ME"), QStringLiteral("PHONE")}));
+        QCOMPARE(found.deviceNames.value(QStringLiteral("PHONE")), QStringLiteral("Phone"));
+        QVERIFY(SyncthingProvider::readConfig(config, QStringLiteral("/somewhere/else")).folderId.isEmpty());
+        QVERIFY(SyncthingProvider::readConfig(dir.filePath(QStringLiteral("none.xml")), QStringLiteral("/")).apiKey.isEmpty());
+    }
+
+    void followsSyncthingsState() {
+        QTemporaryDir dir;
+        FakeSyncthing syncthing;
+        QVERIFY(syncthing.server.isListening());
+        SyncthingProvider sync(nullptr, syncthingConfig(dir.path(), syncthing.server.serverPort(), dir.path()));
+        sync.setFolder(dir.path());
+
+        // The phone isn't connected yet.
+        QTRY_COMPARE(sync.state(), QStringLiteral("offline"));
+        QCOMPARE(sync.devices(), QStringList{QStringLiteral("Phone")});
+        QVERIFY(sync.devicesOnline().isEmpty());
+
+        // It connects, but hasn't got everything yet; then it has.
+        syncthing.connections = QJsonObject{{QStringLiteral("connections"),
+            QJsonObject{{QStringLiteral("PHONE"), QJsonObject{{QStringLiteral("connected"), true}}}}}};
+        syncthing.completion = 60;
+        syncthing.happen();
+        QTRY_COMPARE(sync.state(), QStringLiteral("syncing"));
+        QCOMPARE(sync.devicesOnline(), QStringList{QStringLiteral("Phone")});
+        syncthing.completion = 100;
+        syncthing.happen();
+        QTRY_COMPARE(sync.state(), QStringLiteral("idle"));
+        QVERIFY(sync.lastSynced().isValid());
+
+        syncthing.folder = QJsonObject{{QStringLiteral("state"), QStringLiteral("error")},
+                                       {QStringLiteral("error"), QStringLiteral("folder marker missing")}};
+        syncthing.happen();
+        QTRY_COMPARE(sync.state(), QStringLiteral("error"));
+        QCOMPARE(sync.problem(), QStringLiteral("folder marker missing"));
+
+        // Syncthing goes away.
+        syncthing.server.close();
+        for (QTcpSocket *socket : std::as_const(syncthing.waiting))
+            socket->abort();
+        QTRY_COMPARE(sync.state(), QStringLiteral("unavailable"));
+
+        // A folder Syncthing doesn't share means no sync to speak of.
+        sync.setFolder(QStringLiteral("/not/shared"));
+        QCOMPARE(sync.state(), QStringLiteral("off"));
+    }
+
+    void listsFoldersThenNotes() {
+        QTemporaryDir dir;
+        QVERIFY(write(dir.filePath(QStringLiteral("b.txt")), "b"));
+        QVERIFY(write(dir.filePath(QStringLiteral("a.md")), "a"));
+        QVERIFY(write(dir.filePath(QStringLiteral("Note 10.md")), ""));
+        QVERIFY(write(dir.filePath(QStringLiteral("Note 9.md")), ""));
+        QVERIFY(write(dir.filePath(QStringLiteral("picture.png")), ""));
+        QVERIFY(write(dir.filePath(QStringLiteral(".hidden.md")), ""));
+        QVERIFY(write(dir.filePath(QStringLiteral(".alibi/backups/x.md")), ""));
+        QVERIFY(write(dir.filePath(QStringLiteral("Projects/plan.md")), ""));
+
+        SyncthingProvider sync;
+        Vault vault(&sync);
+        vault.setPath(dir.path());
+        QCOMPARE(vault.problem(), QString());
+        // Numbers sort as numbers, and case doesn't split the list.
+        QCOMPARE(rows(vault), (QStringList{QStringLiteral("Projects@0"), QStringLiteral("a.md@0"),
+                                           QStringLiteral("b.txt@0"), QStringLiteral("Note 9.md@0"),
+                                           QStringLiteral("Note 10.md@0")}));
+
+        vault.setExpanded(dir.filePath(QStringLiteral("Projects")), true);
+        QCOMPARE(rows(vault).mid(0, 2), (QStringList{QStringLiteral("Projects@0"), QStringLiteral("plan.md@1")}));
+        QVERIFY(vault.entryAt(0).value(QStringLiteral("expanded")).toBool());
+
+        // Showing a note opens the folders above it.
+        vault.setExpanded(dir.filePath(QStringLiteral("Projects")), false);
+        vault.reveal(dir.filePath(QStringLiteral("Projects/plan.md")));
+        QCOMPARE(vault.rowOf(dir.filePath(QStringLiteral("Projects/plan.md"))), 1);
+
+        // Which folders are open is remembered for the next start.
+        Vault again(&sync);
+        again.setPath(dir.path());
+        QCOMPARE(rows(again), rows(vault));
+    }
+
+    void conflictCopiesFollowTheirNote() {
+        QTemporaryDir dir;
+        QVERIFY(write(dir.filePath(QStringLiteral("note.md")), "winner"));
+        QVERIFY(write(dir.filePath(QStringLiteral("note.sync-conflict-20261210-201738-ABCD234.md")), "other"));
+        // A copy whose note is gone is just a note.
+        QVERIFY(write(dir.filePath(QStringLiteral("gone.sync-conflict-20261210-201738-ABCD234.md")), "orphan"));
+
+        SyncthingProvider sync;
+        Vault vault(&sync);
+        vault.setPath(dir.path());
+        QCOMPARE(rows(vault), (QStringList{QStringLiteral("gone.sync-conflict-20261210-201738-ABCD234.md@0"),
+                                           QStringLiteral("note.md@0"),
+                                           QStringLiteral("note.sync-conflict-20261210-201738-ABCD234.md@1")}));
+        QCOMPARE(vault.entries().at(1).conflicts, 1);
+        QCOMPARE(vault.entries().at(2).conflictOf, QStringLiteral("note.md"));
+        QVERIFY(vault.entries().at(0).conflictOf.isEmpty());
+
+        // Without Syncthing nothing is a copy of anything.
+        NoSyncProvider none;
+        Vault plain(&none);
+        plain.setPath(dir.path());
+        QCOMPARE(plain.entries().at(1).conflicts, 0);
+        QCOMPARE(plain.entries().at(2).depth, 0);
+    }
+
+    void createsNotesAndFoldersUnderUnusedNames() {
+        QTemporaryDir dir;
+        NoSyncProvider sync;
+        Vault vault(&sync);
+        vault.setPath(dir.path());
+
+        const QString first = vault.createNote(dir.path());
+        const QString second = vault.createNote(dir.path());
+        QCOMPARE(QFileInfo(first).fileName(), QStringLiteral("Untitled.md"));
+        QCOMPARE(QFileInfo(second).fileName(), QStringLiteral("Untitled 2.md"));
+
+        const QString folder = vault.createFolder(dir.path());
+        QCOMPARE(QFileInfo(folder).fileName(), QStringLiteral("New folder"));
+        // A note made "in" a note goes beside it, and opens the folder it's in.
+        QVERIFY(write(QDir(folder).filePath(QStringLiteral("inside.md")), ""));
+        const QString inside = vault.createNote(vault.folderFor(QDir(folder).filePath(QStringLiteral("inside.md"))));
+        QCOMPARE(QFileInfo(inside).absolutePath(), folder);
+        QVERIFY(vault.rowOf(inside) > 0);
+        // Outside the vault means the vault's top.
+        QCOMPARE(QFileInfo(vault.createNote(QStringLiteral("/tmp"))).absolutePath(), dir.path());
+    }
+
+    void renamesKeepTheKindOfNote() {
+        QTemporaryDir dir;
+        QVERIFY(write(dir.filePath(QStringLiteral("draft.txt")), "text"));
+        QVERIFY(write(dir.filePath(QStringLiteral("taken.md")), ""));
+        NoSyncProvider sync;
+        Vault vault(&sync);
+        vault.setPath(dir.path());
+        QSignalSpy failures(&vault, &Vault::failed);
+
+        const QString renamed = vault.rename(dir.filePath(QStringLiteral("draft.txt")), QStringLiteral(" Chapter one "));
+        QCOMPARE(renamed, dir.filePath(QStringLiteral("Chapter one.txt")));
+        QCOMPARE(read(renamed), QByteArray("text"));
+        QCOMPARE(vault.rename(renamed, QStringLiteral("Chapter one.md")), dir.filePath(QStringLiteral("Chapter one.md")));
+
+        // Nothing is overwritten, and nothing leaves its folder or hides.
+        QVERIFY(vault.rename(dir.filePath(QStringLiteral("Chapter one.md")), QStringLiteral("taken")).isEmpty());
+        QVERIFY(vault.rename(dir.filePath(QStringLiteral("Chapter one.md")), QStringLiteral("../out")).isEmpty());
+        QVERIFY(vault.rename(dir.filePath(QStringLiteral("Chapter one.md")), QStringLiteral(".secret")).isEmpty());
+        QVERIFY(vault.rename(dir.filePath(QStringLiteral("Chapter one.md")), QStringLiteral("  ")).isEmpty());
+        QCOMPARE(failures.size(), 4);
+        QVERIFY(QFileInfo::exists(dir.filePath(QStringLiteral("Chapter one.md"))));
+        QCOMPARE(read(dir.filePath(QStringLiteral("taken.md"))), QByteArray());
+    }
+
+    void trashKeepsWhatItRemoves() {
+        QTemporaryDir dir;
+        QVERIFY(write(dir.filePath(QStringLiteral("Projects/plan.md")), "the plan"));
+        NoSyncProvider sync;
+        Vault vault(&sync);
+        vault.setPath(dir.path());
+
+        QVERIFY(vault.moveToTrash(dir.filePath(QStringLiteral("Projects/plan.md"))));
+        QVERIFY(!QFileInfo::exists(dir.filePath(QStringLiteral("Projects/plan.md"))));
+        const QStringList removals = QDir(dir.filePath(QStringLiteral(".alibi/trash"))).entryList(QDir::Dirs | QDir::NoDotAndDotDot);
+        QCOMPARE(removals.size(), 1);
+        QCOMPARE(read(dir.filePath(QStringLiteral(".alibi/trash/%1/Projects/plan.md").arg(removals.first()))),
+                 QByteArray("the plan"));
+
+        // The vault itself, and anything outside it, stay put.
+        QVERIFY(!vault.moveToTrash(dir.path()));
+        QVERIFY(!vault.moveToTrash(QStringLiteral("/tmp")));
+    }
+
+    void backupsKeepTextAboutToBeLost() {
+        QTemporaryDir dir;
+        NoSyncProvider sync;
+        Vault vault(&sync);
+        vault.setPath(dir.path());
+
+        vault.backup(dir.filePath(QStringLiteral("Projects/plan.md")), QStringLiteral("unsaved words"),
+                     QStringLiteral("unsaved"));
+        const QStringList backups = QDir(dir.filePath(QStringLiteral(".alibi/backups/Projects"))).entryList(QDir::Files);
+        QCOMPARE(backups.size(), 1);
+        QVERIFY(backups.first().startsWith(QStringLiteral("plan ")));
+        QVERIFY(backups.first().endsWith(QStringLiteral(" unsaved.md")));
+        QCOMPARE(read(dir.filePath(QStringLiteral(".alibi/backups/Projects/") + backups.first())),
+                 QByteArray("unsaved words"));
+        // Backups never show up among the notes.
+        QCOMPARE(vault.rowCount(), 0);
+    }
+
+    void followsTheDisk() {
+        QTemporaryDir dir;
+        QVERIFY(write(dir.filePath(QStringLiteral("Projects/plan.md")), ""));
+        NoSyncProvider sync;
+        Vault vault(&sync);
+        vault.setPath(dir.path());
+        vault.setExpanded(dir.filePath(QStringLiteral("Projects")), true);
+
+        // As a sync tool would: a new note, one in a folder, and a removal.
+        QVERIFY(write(dir.filePath(QStringLiteral("arrived.md")), "hello"));
+        QVERIFY(write(dir.filePath(QStringLiteral("Projects/notes.md")), ""));
+        QTRY_VERIFY(vault.rowOf(dir.filePath(QStringLiteral("arrived.md"))) >= 0);
+        QTRY_VERIFY(vault.rowOf(dir.filePath(QStringLiteral("Projects/notes.md"))) >= 0);
+        QVERIFY(QFile::remove(dir.filePath(QStringLiteral("arrived.md"))));
+        QTRY_COMPARE(vault.rowOf(dir.filePath(QStringLiteral("arrived.md"))), -1);
+    }
+
+    void saysWhatIsWrongWithTheFolder() {
+        QTemporaryDir dir;
+        NoSyncProvider sync;
+        Vault vault(&sync);
+        vault.setPath(dir.filePath(QStringLiteral("not/yet")));
+        QCOMPARE(vault.problem(), QStringLiteral("missing"));
+
+        // Made elsewhere, it is picked up on its own.
+        QVERIFY(QDir().mkpath(dir.filePath(QStringLiteral("not"))));
+        QVERIFY(QDir().mkpath(dir.filePath(QStringLiteral("not/yet"))));
+        QTRY_COMPARE(vault.problem(), QString());
+
+        QVERIFY(write(dir.filePath(QStringLiteral("file")), ""));
+        vault.setPath(dir.filePath(QStringLiteral("file")));
+        QCOMPARE(vault.problem(), QStringLiteral("notFolder"));
+
+        vault.setPath(dir.filePath(QStringLiteral("made")));
+        vault.createFolderIfMissing();
+        QCOMPARE(vault.problem(), QString());
+        QVERIFY(QFileInfo(dir.filePath(QStringLiteral("made"))).isDir());
+    }
+
+    void windowOpensNotesFromTheVault() {
+        QTemporaryDir dir;
+        QVERIFY(write(dir.filePath(QStringLiteral("first.md")), "# First\n"));
+        QVERIFY(write(dir.filePath(QStringLiteral("second.md")), "# Second\n"));
+        SyncthingProvider sync;
+        Vault vault(&sync);
+        vault.setPath(dir.path());
+        Backend backend;
+        connect(&backend, &Backend::aboutToDiscard, &vault, &Vault::backup);
+
+        QQmlEngine engine;
+        QStringList warnings;
+        connect(&engine, &QQmlEngine::warnings, this, [&](const QList<QQmlError> &errors) {
+            for (const QQmlError &error : errors)
+                warnings << error.toString();
+        });
+        engine.rootContext()->setContextProperty(QStringLiteral("backend"), &backend);
+        engine.rootContext()->setContextProperty(QStringLiteral("vault"), &vault);
+        QQmlComponent component(&engine, QUrl::fromLocalFile(QFINDTESTDATA("../src/Main.qml")));
+        QVERIFY2(component.isReady(), qPrintable(component.errorString()));
+        QScopedPointer<QObject> window(component.create());
+        QVERIFY2(window, qPrintable(component.errorString()));
+
+        QObject *sidebar = window->findChild<QObject *>(QStringLiteral("vaultSidebar"));
+        QVERIFY(sidebar);
+        QObject *tree = window->findChild<QObject *>(QStringLiteral("vaultTree"));
+        QVERIFY(tree);
+        QTRY_COMPARE(tree->property("count").toInt(), 2);
+
+        // Opening from the list puts the note in the editor and marks it.
+        QMetaObject::invokeMethod(sidebar, "activate", Q_ARG(QVariant, 1), Q_ARG(QVariant, false));
+        QCOMPARE(backend.fileUrl(), QUrl::fromLocalFile(dir.filePath(QStringLiteral("second.md"))));
+        QObject *editor = window->findChild<QObject *>(QStringLiteral("sourceEditor"));
+        QCOMPARE(editor->property("text").toString(), QStringLiteral("# Second\n"));
+        QCOMPARE(sidebar->property("currentPath").toString(), dir.filePath(QStringLiteral("second.md")));
+
+        // A change from another device, with nothing unsaved here, simply
+        // arrives; with unsaved words, they're kept before anything is replaced.
+        QVERIFY(write(dir.filePath(QStringLiteral("second.md")), "# Second\n\nFrom the phone.\n"));
+        QTRY_COMPARE(editor->property("text").toString(), QStringLiteral("# Second\n\nFrom the phone.\n"));
+        QVERIFY(!backend.modified());
+
+        editor->setProperty("text", QStringLiteral("# Second\n\nMine, unsaved.\n"));
+        backend.holdAutoSave(true);
+        backend.reloadFromDisk();
+        const QStringList backups = QDir(dir.filePath(QStringLiteral(".alibi/backups"))).entryList(QDir::Files);
+        QCOMPARE(backups.size(), 1);
+        QCOMPARE(read(dir.filePath(QStringLiteral(".alibi/backups/") + backups.first())),
+                 QByteArray("# Second\n\nMine, unsaved.\n"));
+
+        // Ctrl+N's work: a new note in the vault, opened at once.
+        QMetaObject::invokeMethod(window.data(), "newNote");
+        QCOMPARE(backend.fileUrl(), QUrl::fromLocalFile(dir.filePath(QStringLiteral("Untitled.md"))));
+        QTRY_COMPARE(tree->property("count").toInt(), 3);
+
+        QVERIFY2(warnings.isEmpty(), qPrintable(warnings.join(QLatin1Char('\n'))));
+    }
+
+    void outlineListsTheHeadings() {
+        const QString text = QStringLiteral("# Title\n"
+                                            "Text with # no heading\n"
+                                            "## **Bold** part ##\n"
+                                            "```\n"
+                                            "# not a heading, code\n"
+                                            "````\n"
+                                            "#hashtag\n"
+                                            "   ### Indented `code` title\n"
+                                            "    # four spaces is code\n"
+                                            "#\n"
+                                            "###### Six\n");
+        const QVariantList headings = Outline::headings(text);
+        QStringList seen;
+        for (const QVariant &heading : headings) {
+            const QVariantMap map = heading.toMap();
+            seen << QStringLiteral("%1:%2").arg(map.value(QStringLiteral("level")).toInt()).arg(map.value(QStringLiteral("title")).toString());
+        }
+        QCOMPARE(seen, (QStringList{QStringLiteral("1:Title"), QStringLiteral("2:Bold part"),
+                                    QStringLiteral("3:Indented code title"), QStringLiteral("6:Six")}));
+        // Positions are the editor's, so a click lands on the heading.
+        const QVariantMap second = headings.at(1).toMap();
+        QCOMPARE(second.value(QStringLiteral("position")).toInt(), int(text.indexOf(QStringLiteral("## **Bold"))));
+        QCOMPARE(second.value(QStringLiteral("textStart")).toInt(), int(text.indexOf(QStringLiteral("**Bold"))));
+
+        // An unclosed fence keeps everything after it as code.
+        QCOMPARE(Outline::headings(QStringLiteral("~~~\n# a\n```\n# b\n")).size(), 0);
+    }
+
+    void tabsKeepTheirOrderAndTheFront() {
+        QTemporaryDir dir;
+        const QString a = dir.filePath(QStringLiteral("a.md")), b = dir.filePath(QStringLiteral("b.md")),
+                      c = dir.filePath(QStringLiteral("Folder/c.txt"));
+        QVERIFY(write(a, "") && write(b, "") && write(c, ""));
+
+        TabList tabs;
+        QCOMPARE(tabs.current(), -1);
+        tabs.setCurrent(tabs.add(a));
+        tabs.setCurrent(tabs.add(c, tabs.current()));
+        // A new tab goes right after the one in front; an open note keeps its tab.
+        QCOMPARE(tabs.add(b, 0), 1);
+        QCOMPARE(tabs.paths(), (QStringList{a, b, c}));
+        QCOMPARE(tabs.current(), 2);
+        QCOMPARE(tabs.add(a), 0);
+        QCOMPARE(tabs.data(tabs.index(0), TabList::TitleRole).toString(), QStringLiteral("a"));
+        QCOMPARE(tabs.data(tabs.index(2), TabList::TitleRole).toString(), QStringLiteral("c.txt"));
+
+        tabs.remember(2, 7, 120);
+        QCOMPARE(tabs.cursorAt(2), 7);
+        QCOMPARE(tabs.scrollAt(2), 120.0);
+
+        // Closing the front tab hands over to the neighbour, the right one first.
+        tabs.setCurrent(1);
+        QSignalSpy front(&tabs, &TabList::currentChanged);
+        tabs.remove(1);
+        QCOMPARE(front.size(), 1);
+        QCOMPARE(tabs.currentPath(), c);
+        tabs.remove(1);
+        QCOMPARE(tabs.currentPath(), a);
+        QVERIFY(tabs.canReopen());
+        QCOMPARE(tabs.takeClosed(), c);
+        QCOMPARE(tabs.takeClosed(), b);
+
+        // Renames carry tabs along, folders included; removals close them.
+        tabs.add(b);
+        tabs.add(c);
+        tabs.renamed(dir.filePath(QStringLiteral("Folder")), dir.filePath(QStringLiteral("Moved")));
+        QCOMPARE(tabs.pathAt(2), dir.filePath(QStringLiteral("Moved/c.txt")));
+        tabs.replace(0, b);
+        QCOMPARE(tabs.paths(), (QStringList{b, dir.filePath(QStringLiteral("Moved/c.txt"))}));
+        tabs.removedPath(dir.filePath(QStringLiteral("Moved")));
+        QCOMPARE(tabs.paths(), QStringList{b});
+
+        // They come back next time, without notes that are gone meanwhile.
+        tabs.setCurrent(tabs.add(a));
+        TabList again;
+        again.load();
+        QCOMPARE(again.paths(), (QStringList{b, a}));
+        QCOMPARE(again.current(), 1);
+        QVERIFY(QFile::remove(b));
+        TabList later;
+        later.load();
+        QCOMPARE(later.paths(), QStringList{a});
+        QCOMPARE(later.current(), 0);
+    }
+
+    void windowSwitchesBetweenTabs() {
+        QTemporaryDir dir;
+        const QString a = dir.filePath(QStringLiteral("a.md")), b = dir.filePath(QStringLiteral("b.md"));
+        QVERIFY(write(a, "# One\nalpha beta gamma\n\n## Two\nmore\n"));
+        QVERIFY(write(b, "second note\n"));
+        SyncthingProvider sync;
+        Vault vault(&sync);
+        vault.setPath(dir.path());
+        TabList tabs;
+        Backend backend;
+
+        QQmlEngine engine;
+        QStringList warnings;
+        connect(&engine, &QQmlEngine::warnings, this, [&](const QList<QQmlError> &errors) {
+            for (const QQmlError &error : errors)
+                warnings << error.toString();
+        });
+        engine.rootContext()->setContextProperty(QStringLiteral("backend"), &backend);
+        engine.rootContext()->setContextProperty(QStringLiteral("vault"), &vault);
+        engine.rootContext()->setContextProperty(QStringLiteral("tabs"), &tabs);
+        Outline outline;
+        engine.rootContext()->setContextProperty(QStringLiteral("outline"), &outline);
+        QQmlComponent component(&engine, QUrl::fromLocalFile(QFINDTESTDATA("../src/Main.qml")));
+        QVERIFY2(component.isReady(), qPrintable(component.errorString()));
+        QScopedPointer<QObject> window(component.create());
+        QVERIFY2(window, qPrintable(component.errorString()));
+        QObject *editor = window->findChild<QObject *>(QStringLiteral("sourceEditor"));
+        QVERIFY(editor);
+        QObject *empty = window->findChild<QObject *>(QStringLiteral("noNoteOpen"));
+        QVERIFY(empty);
+        QVERIFY(empty->property("visible").toBool());
+
+        const auto open = [&](const QString &path, bool newTab) {
+            QMetaObject::invokeMethod(window.data(), "openNote", Q_ARG(QVariant, path), Q_ARG(QVariant, newTab));
+        };
+        const auto call = [&](const char *function, const QVariant &argument) {
+            QMetaObject::invokeMethod(window.data(), function, Q_ARG(QVariant, argument));
+        };
+
+        open(a, false);
+        QCOMPARE(tabs.paths(), QStringList{a});
+        // The outline follows the text, and a heading in it is a way there.
+        QTRY_COMPARE(window->property("outlineHeadings").toList().size(), 2);
+        QMetaObject::invokeMethod(window.data(), "goToHeading", Q_ARG(QVariant, 24), Q_ARG(QVariant, 27));
+        QCOMPARE(editor->property("cursorPosition").toInt(), 27);
+        QVERIFY(!empty->property("visible").toBool());
+        editor->setProperty("cursorPosition", 6);
+        open(b, true);
+        QCOMPARE(tabs.paths(), (QStringList{a, b}));
+        QCOMPARE(editor->property("text").toString(), QStringLiteral("second note\n"));
+
+        // Words typed in one tab are saved on the way to another, and the
+        // first tab comes back with its caret where it was.
+        editor->setProperty("text", QStringLiteral("second note, edited\n"));
+        QVERIFY(backend.modified());
+        call("showTab", 0);
+        QCOMPARE(read(b), QByteArray("second note, edited\n"));
+        QCOMPARE(editor->property("text").toString(), QStringLiteral("# One\nalpha beta gamma\n\n## Two\nmore\n"));
+        QCOMPARE(editor->property("cursorPosition").toInt(), 6);
+
+        // Picking a note that has a tab goes to that tab; another note
+        // takes the place of the one in front.
+        open(b, false);
+        QCOMPARE(tabs.current(), 1);
+        QVERIFY(write(dir.filePath(QStringLiteral("c.md")), "third\n"));
+        open(dir.filePath(QStringLiteral("c.md")), false);
+        QCOMPARE(tabs.paths(), (QStringList{a, dir.filePath(QStringLiteral("c.md"))}));
+
+        // A rename keeps the tab and the place in it.
+        editor->setProperty("cursorPosition", 3);
+        const QString renamed = vault.rename(dir.filePath(QStringLiteral("c.md")), QStringLiteral("third"));
+        QMetaObject::invokeMethod(window.data(), "noteRenamed", Q_ARG(QVariant, dir.filePath(QStringLiteral("c.md"))),
+                                  Q_ARG(QVariant, renamed));
+        QCOMPARE(tabs.pathAt(1), renamed);
+        QCOMPARE(backend.fileUrl(), QUrl::fromLocalFile(renamed));
+        QCOMPARE(editor->property("cursorPosition").toInt(), 3);
+
+        // Trashing the note in front closes its tab and shows the next.
+        QVERIFY(vault.moveToTrash(renamed));
+        call("noteTrashed", renamed);
+        QCOMPARE(tabs.paths(), QStringList{a});
+        QCOMPARE(backend.fileUrl(), QUrl::fromLocalFile(a));
+
+        // With the last tab closed, the page is empty and says what to do.
+        call("closeTab", 0);
+        QCOMPARE(tabs.count(), 0);
+        QVERIFY(backend.fileUrl().isEmpty());
+        QVERIFY(empty->property("visible").toBool());
+        QMetaObject::invokeMethod(window.data(), "reopenClosedTab");
+        QCOMPARE(tabs.paths(), QStringList{a});
+        QCOMPARE(editor->property("text").toString(), QStringLiteral("# One\nalpha beta gamma\n\n## Two\nmore\n"));
+
+        QVERIFY2(warnings.isEmpty(), qPrintable(warnings.join(QLatin1Char('\n'))));
+    }
+
+    void helpersWriteTodosAndHeadings() {
+        Backend backend;
+        QQmlEngine engine;
+        QStringList warnings;
+        connect(&engine, &QQmlEngine::warnings, this, [&](const QList<QQmlError> &errors) {
+            for (const QQmlError &error : errors)
+                warnings << error.toString();
+        });
+        engine.rootContext()->setContextProperty(QStringLiteral("backend"), &backend);
+        QQmlComponent component(&engine, QUrl::fromLocalFile(QFINDTESTDATA("../src/Main.qml")));
+        QVERIFY2(component.isReady(), qPrintable(component.errorString()));
+        QScopedPointer<QObject> object(component.create());
+        auto *window = qobject_cast<QQuickWindow *>(object.data());
+        QVERIFY(window);
+        window->show();
+        QVERIFY(QTest::qWaitForWindowExposed(window));
+        window->requestActivate();
+        QVERIFY(QTest::qWaitForWindowActive(window));
+        QObject *editor = window->findChild<QObject *>(QStringLiteral("sourceEditor"));
+        QVERIFY(editor);
+        QMetaObject::invokeMethod(editor, "forceActiveFocus");
+        const auto text = [&] { return editor->property("text").toString(); };
+        const auto put = [&](const QString &content, int caret) {
+            editor->setProperty("text", content);
+            editor->setProperty("cursorPosition", caret);
+        };
+
+        // Enter after a todo opens the next box, unticked; after an empty one
+        // it ends the list.
+        put(QStringLiteral("- [x] milk"), 10);
+        QTest::keyClick(window, Qt::Key_Return);
+        QCOMPARE(text(), QStringLiteral("- [x] milk\n- [ ] "));
+        QTest::keyClick(window, Qt::Key_Return);
+        QCOMPARE(text(), QStringLiteral("- [x] milk\n\n"));
+        put(QStringLiteral("  3. [ ] three"), 14);
+        QTest::keyClick(window, Qt::Key_Return);
+        QCOMPARE(text(), QStringLiteral("  3. [ ] three\n  4. [ ] "));
+
+        // Ctrl+Enter: a line becomes a todo, then ticks and unticks, and the
+        // caret stays by the same word.
+        put(QStringLiteral("buy bread"), 4);
+        QTest::keyClick(window, Qt::Key_Return, Qt::ControlModifier);
+        QCOMPARE(text(), QStringLiteral("- [ ] buy bread"));
+        QCOMPARE(editor->property("cursorPosition").toInt(), 10);
+        QTest::keyClick(window, Qt::Key_Return, Qt::ControlModifier);
+        QCOMPARE(text(), QStringLiteral("- [x] buy bread"));
+        QTest::keyClick(window, Qt::Key_Return, Qt::ControlModifier);
+        QCOMPARE(text(), QStringLiteral("- [ ] buy bread"));
+        put(QStringLiteral("* item"), 6);
+        QTest::keyClick(window, Qt::Key_Return, Qt::ControlModifier);
+        QCOMPARE(text(), QStringLiteral("* [ ] item"));
+
+        // Several lines at once, blank ones left alone, in one undo step.
+        put(QStringLiteral("one\n\ntwo"), 0);
+        QMetaObject::invokeMethod(editor, "select", Q_ARG(int, 0), Q_ARG(int, 8));
+        QTest::keyClick(window, Qt::Key_Return, Qt::ControlModifier);
+        QCOMPARE(text(), QStringLiteral("- [ ] one\n\n- [ ] two"));
+        QMetaObject::invokeMethod(editor, "undo");
+        QCOMPARE(text(), QStringLiteral("one\n\ntwo"));
+
+        // Ctrl+Alt+number sets the heading level; the same one again undoes it.
+        put(QStringLiteral("Title"), 2);
+        QTest::keyClick(window, Qt::Key_2, Qt::ControlModifier | Qt::AltModifier);
+        QCOMPARE(text(), QStringLiteral("## Title"));
+        QTest::keyClick(window, Qt::Key_1, Qt::ControlModifier | Qt::AltModifier);
+        QCOMPARE(text(), QStringLiteral("# Title"));
+        QTest::keyClick(window, Qt::Key_1, Qt::ControlModifier | Qt::AltModifier);
+        QCOMPARE(text(), QStringLiteral("Title"));
+        put(QStringLiteral("### Deep"), 8);
+        QTest::keyClick(window, Qt::Key_0, Qt::ControlModifier | Qt::AltModifier);
+        QCOMPARE(text(), QStringLiteral("Deep"));
+
+        QVERIFY2(warnings.isEmpty(), qPrintable(warnings.join(QLatin1Char('\n'))));
+    }
+
+private:
+    QTemporaryDir m_home;
+};
+
+QTEST_MAIN(VaultTest)
+#include "vault_tests.moc"

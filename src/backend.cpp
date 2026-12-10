@@ -448,11 +448,11 @@ void Backend::discardRecovery() {
     suspendAutoSave();
 }
 
-// A file named on the command line need not exist yet: `omawrite new.md`
+// A file named on the command line need not exist yet: `alibi new.md`
 // starts a blank document that the first save writes to that path. Opening
 // from the file picker or reloading still requires the file to be there.
 void Backend::openOrStartFile(const QUrl &requestedUrl) {
-    // A relative path names a file in the directory Omawrite was started
+    // A relative path names a file in the directory Alibi was started
     // from; a recovery draft must not resolve it against another one later.
     const QFileInfo info(requestedUrl.toLocalFile());
     const QUrl url = requestedUrl.isLocalFile()
@@ -480,14 +480,19 @@ void Backend::openOrStartFile(const QUrl &requestedUrl) {
 }
 
 void Backend::reloadFromDisk() {
-    if (m_fileUrl.isLocalFile())
-        open(m_fileUrl);
+    if (!m_fileUrl.isLocalFile())
+        return;
+    if (m_modified)
+        emit aboutToDiscard(m_fileUrl.toLocalFile(), currentDocumentText(), QStringLiteral("unsaved"));
+    open(m_fileUrl);
 }
 
 void Backend::keepExternalVersion() {
     QFile file(m_fileUrl.toLocalFile());
     if (file.open(QIODevice::ReadOnly)) {
         const DecodedFile decoded = decodeFileContents(file.readAll());
+        // The next save writes over this version, which came from elsewhere.
+        emit aboutToDiscard(m_fileUrl.toLocalFile(), decoded.text, QStringLiteral("replaced"));
         setKnownFileContents(decoded.contents, decoded.text);
         // Keeping our text over an edited file is a deliberate choice to
         // overwrite it, so auto-save may resume, unless saving would change
@@ -1057,6 +1062,28 @@ void Backend::autoSave() {
     saveTo(m_fileUrl);
 }
 
+bool Backend::flushAutoSave() {
+    if (!m_modified)
+        return true;
+    if (!m_fileUrl.isLocalFile() || m_autoSaveSuspended || m_autoSaveHeld || !m_hasKnownFileContents
+        || !diskMatchesKnownContents())
+        return false;
+    saveTo(m_fileUrl);
+    return !m_modified;
+}
+
+void Backend::closeDocument() {
+    m_autoSaveTimer.stop();
+    unwatchFiles();
+    loadDocumentText(QString());
+    clearRecovery();
+    clearKnownFileContents();
+    m_autoSaveSuspended = false;
+    setFileUrl(QUrl());
+    setModified(false);
+    setStatus(QString());
+}
+
 void Backend::suspendAutoSave() {
     // Held until the writer reloads, keeps their version, or saves explicitly.
     m_autoSaveTimer.stop();
@@ -1166,6 +1193,9 @@ void Backend::watchCurrentFile() {
 }
 
 void Backend::checkWatchedFile() {
+    // Alibi: a change that was on its way when the document was closed.
+    if (!m_fileUrl.isLocalFile())
+        return;
     // Atomic saves replace the watched inode, which drops it from the
     // watcher, so re-arm it either way. Our own save is not an outside edit.
     const bool wasMissing = m_fileMissing;

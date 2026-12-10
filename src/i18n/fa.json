@@ -37,7 +37,6 @@
   "link text": "متن پیوند",
   "Markdown files": "پرونده‌های Markdown",
   "New file %1": "پرونده‌ی جدید %1",
-  "New Window": "پنجره‌ی جدید",
   "Next Match in Find": "مورد بعدی",
   "Only local files can be opened.": "فقط پرونده‌های محلی را می‌توان باز کرد.",
   "Only local files can be saved.": "فقط پرونده‌های محلی را می‌توان ذخیره کرد.",
@@ -64,11 +63,10 @@
   "Start writing": "نوشتن را شروع کنید",
   "Strikethrough": "خط‌خورده",
   "There is no document to print.": "سندی برای چاپ وجود ندارد.",
-  "This file changed outside Omawrite.": "این پرونده بیرون از Omawrite تغییر کرد.",
-  "This file changed outside Omawrite. Reloading will discard your changes.": "این پرونده بیرون از Omawrite تغییر کرد. بارگذاری دوباره تغییرات شما را دور می‌ریزد.",
-  "This file was removed outside Omawrite. Keep your text as an unsaved document?": "این پرونده بیرون از Omawrite حذف شد. متن شما به‌صورت سند ذخیره‌نشده نگه داشته شود؟",
+  "This file changed outside Alibi.": "این پرونده بیرون از Alibi تغییر کرد.",
+  "This file changed outside Alibi. Reloading will discard your changes.": "این پرونده بیرون از Alibi تغییر کرد. بارگذاری دوباره تغییرات شما را دور می‌ریزد.",
+  "This file was removed outside Alibi. Keep your text as an unsaved document?": "این پرونده بیرون از Alibi حذف شد. متن شما به‌صورت سند ذخیره‌نشده نگه داشته شود؟",
   "Undo": "واگرد",
   "Unsaved changes": "تغییرات ذخیره‌نشده",
-  "Untitled": "بی‌عنوان",
-  "Write": "نوشتن"
+  "Untitled": "بی‌عنوان"
 }

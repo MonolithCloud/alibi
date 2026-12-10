@@ -9,6 +9,11 @@
         <file alias="ExternalChangeDialog.qml">ExternalChangeDialog.qml</file>
         <file alias="FontPicker.qml">FontPicker.qml</file>
         <file alias="EditorMutations.js">EditorMutations.js</file>
+        <file alias="AlibiEditing.js">AlibiEditing.js</file>
+        <file alias="VaultSidebar.qml">VaultSidebar.qml</file>
+        <file alias="VaultIconButton.qml">VaultIconButton.qml</file>
+        <file alias="NoteTabs.qml">NoteTabs.qml</file>
+        <file alias="OutlinePanel.qml">OutlinePanel.qml</file>
         <file alias="fonts/IBMPlexMono-Regular.ttf">../fonts/IBMPlexMono-Regular.ttf</file>
         <file alias="fonts/IBMPlexMono-Italic.ttf">../fonts/IBMPlexMono-Italic.ttf</file>
         <file alias="fonts/IBMPlexMono-Bold.ttf">../fonts/IBMPlexMono-Bold.ttf</file>

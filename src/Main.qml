@@ -3,7 +3,9 @@ import QtQuick.Controls
 import QtQuick.Controls.Material
 import QtQuick.Layouts
 import QtQuick.Window
+import QtCore
 import "EditorMutations.js" as EditorMutations
+import "AlibiEditing.js" as AlibiEditing
 
 ApplicationWindow {
     id: win
@@ -12,7 +14,7 @@ ApplicationWindow {
     minimumWidth: 720
     minimumHeight: 520
     visible: true
-    title: (backend.modified ? "* " : "") + backend.fileName + " - " + qsTr("Write")
+    title: (backend.modified ? "* " : "") + backend.fileName + " - " + "Alibi"
 
     readonly property bool darkMode: backend.darkMode
     readonly property color pageColor: backend.themeBackground
@@ -34,8 +36,35 @@ ApplicationWindow {
     // a tiling compositor can resize the window below its minimum width.
     readonly property int editorWidth: Math.min(
         Math.round(writerFontMetrics.averageCharacterWidth * 65),
-        Math.max(360, width - Math.round(writerFontMetrics.averageCharacterWidth * 20)),
-        Math.max(0, width - 48))
+        Math.max(360, pageWidth - Math.round(writerFontMetrics.averageCharacterWidth * 20)),
+        Math.max(0, pageWidth - 48))
+    // Alibi: the vault, when there is one (the window also runs without, as
+    // in the tests), and the sidebar that shows it on the left.
+    readonly property var vaultRef: typeof vault !== "undefined" ? vault : null
+    property bool sidebarOpen: true
+    readonly property int sidebarWidth: vaultRef && sidebarOpen ? scaledSize(260) : 0
+    // The outline of the note in front, on the right.
+    readonly property var outlineRef: typeof outline !== "undefined" ? outline : null
+    property bool outlineOpen: true
+    // It steps aside while the window is too narrow for it and a comfortable
+    // page, and comes back when there is room.
+    readonly property bool outlineFits: width - sidebarWidth - scaledSize(240) >= scaledSize(640)
+    readonly property int outlineWidth: outlineRef && outlineOpen && outlineFits && !noNoteOpen ? scaledSize(240) : 0
+    property var outlineHeadings: []
+    readonly property int pageWidth: width - sidebarWidth - outlineWidth
+    // The open notes as tabs, again only with a vault.
+    readonly property var tabsRef: typeof tabs !== "undefined" ? tabs : null
+    readonly property bool tabbed: vaultRef !== null && tabsRef !== null
+    readonly property int tabBarHeight: tabbed ? scaledSize(36) : 0
+    readonly property bool noNoteOpen: tabbed && tabsRef.count === 0
+    // Where the caret goes and how far the page is scrolled when a note is
+    // opened (a reload in place, or a tab coming back to the front), or -1
+    // to start at the top as a newly opened note does.
+    property int keepCursorOnOpen: -1
+    property real keepScrollOnOpen: -1
+    // What to do once the open note is settled, after the unsaved-changes
+    // prompt when there was one (pendingAction "then").
+    property var pendingThen: null
     property bool closeConfirmed: false
     property bool searchOpen: false
     property bool searchUpdating: false
@@ -77,6 +106,195 @@ ApplicationWindow {
         unsavedChangesDialog.open();
     }
 
+    // Alibi: tabs. One editor shows the note in front, and switching tabs
+    // loads another note into it, so each tab only keeps its caret and scroll.
+
+    // Runs step once the note in front can be left: at once when it is saved
+    // (or auto-save would save it now anyway), after the unsaved-changes
+    // prompt otherwise.
+    function afterLeavingNote(step) {
+        if (tabsRef && tabsRef.current >= 0 && vaultRef.pathFor(backend.fileUrl) === tabsRef.currentPath)
+            tabsRef.remember(tabsRef.current, editor.cursorPosition, editorFlick.contentY);
+        if (!backend.modified || backend.flushAutoSave()) {
+            step();
+            return;
+        }
+        pendingThen = step;
+        pendingAction = "then";
+        unsavedChangesDialog.open();
+    }
+
+    // Puts the note of the tab in front into the editor.
+    function loadCurrentTab() {
+        if (!tabsRef)
+            return;
+        var path = tabsRef.currentPath;
+        if (path === "") {
+            backend.closeDocument();
+            return;
+        }
+        if (vaultRef.pathFor(backend.fileUrl) !== path) {
+            keepCursorOnOpen = tabsRef.cursorAt(tabsRef.current);
+            keepScrollOnOpen = tabsRef.scrollAt(tabsRef.current);
+            backend.open(vaultRef.urlFor(path));
+            if (vaultRef.pathFor(backend.fileUrl) !== path) {
+                // It couldn't be read; say so on an empty page rather than
+                // leave the previous note under this tab's name.
+                var problem = backend.status;
+                backend.closeDocument();
+                backend.setStatus(problem);
+            }
+        }
+        editor.forceActiveFocus();
+    }
+
+    function showTab(index) {
+        if (!tabsRef || index < 0 || index >= tabsRef.count || index === tabsRef.current)
+            return;
+        afterLeavingNote(function() {
+            tabsRef.current = index;
+            loadCurrentTab();
+        });
+    }
+
+    function cycleTab(step) {
+        if (tabsRef && tabsRef.count > 1)
+            showTab((tabsRef.current + step + tabsRef.count) % tabsRef.count);
+    }
+
+    function closeTab(index) {
+        if (!tabsRef || index < 0 || index >= tabsRef.count)
+            return;
+        if (index !== tabsRef.current) {
+            tabsRef.remove(index);
+            return;
+        }
+        afterLeavingNote(function() {
+            tabsRef.remove(index);
+            loadCurrentTab();
+        });
+    }
+
+    function reopenClosedTab() {
+        var path = tabsRef ? tabsRef.takeClosed() : "";
+        if (path !== "")
+            openNote(path, true);
+    }
+
+    // A note from the sidebar (or a picker): its own tab when it has one,
+    // otherwise in place of the note in front, or in a tab of its own.
+    function openNote(path, newTab) {
+        if (!tabbed) {
+            win.requestOpen(vaultRef.urlFor(path));
+            editor.forceActiveFocus();
+            return;
+        }
+        var existing = tabsRef.indexOf(path);
+        if (existing >= 0) {
+            if (existing !== tabsRef.current)
+                showTab(existing);
+            else
+                editor.forceActiveFocus();
+            return;
+        }
+        afterLeavingNote(function() {
+            if (newTab || tabsRef.current < 0)
+                tabsRef.current = tabsRef.add(path, tabsRef.current);
+            else
+                tabsRef.replace(tabsRef.current, path);
+            loadCurrentTab();
+        });
+    }
+
+    // Before the sidebar renames or removes something: the open note's words
+    // go to its file first, so nothing is written to a path that moved.
+    function settleOpenNote() {
+        if (!backend.modified || backend.flushAutoSave())
+            return true;
+        backend.setStatus(qsTr("Save the open note first (Ctrl+S)."));
+        return false;
+    }
+
+    function within(path, folderOrFile) {
+        return path === folderOrFile || path.indexOf(folderOrFile + "/") === 0;
+    }
+
+    // Alibi: rewrites each line the caret or selection touches, as one undo
+    // step. A lone line keeps the caret where it was in the text; several
+    // stay selected. Blank lines in a selection are left alone.
+    function rewriteLines(rewrite) {
+        var text = backend.documentText();
+        var start = editor.selectionStart > 0 ? text.lastIndexOf("\n", editor.selectionStart - 1) + 1 : 0;
+        var end = text.indexOf("\n", Math.max(start, editor.selectionEnd - 1));
+        if (end < 0)
+            end = text.length;
+        var lines = text.slice(start, end).split("\n");
+        var single = lines.length === 1;
+        var changed = lines.map(function(line) {
+            return !single && line.trim() === "" ? line : rewrite(line);
+        });
+        var replacement = changed.join("\n");
+        if (replacement === text.slice(start, end))
+            return;
+        var caret = editor.cursorPosition;
+        editor.forceActiveFocus();
+        editor.replaceText(start, end, replacement);
+        if (single)
+            editor.cursorPosition = Math.max(start, Math.min(start + replacement.length,
+                                                             caret + replacement.length - lines[0].length));
+        else
+            editor.select(start, start + replacement.length);
+    }
+
+    function toggleTodo() {
+        rewriteLines(AlibiEditing.toggleTodo);
+    }
+
+    function setHeading(level) {
+        rewriteLines(function(line) { return AlibiEditing.setHeading(line, level); });
+    }
+
+    // Puts the caret at a heading's title and the heading near the top.
+    function goToHeading(position, textStart) {
+        editor.cursorPosition = Math.min(textStart, editor.length);
+        var top = editor.y + editor.positionToRectangle(position).y - win.editorFontPixelSize;
+        editorFlick.scrollTo(editorFlick.clampContentY(top));
+        editor.forceActiveFocus();
+    }
+
+    function noteRenamed(oldPath, newPath) {
+        if (tabsRef)
+            tabsRef.renamed(oldPath, newPath);
+        var open = vaultRef.pathFor(backend.fileUrl);
+        if (open !== "" && within(open, oldPath)) {
+            // The same words under the new name, where the writer left them.
+            keepCursorOnOpen = editor.cursorPosition;
+            keepScrollOnOpen = editorFlick.contentY;
+            backend.open(vaultRef.urlFor(newPath + open.slice(oldPath.length)));
+        }
+    }
+
+    function noteTrashed(path) {
+        var open = vaultRef.pathFor(backend.fileUrl);
+        if (tabsRef)
+            tabsRef.removedPath(path);
+        if (open !== "" && within(open, path)) {
+            if (tabsRef)
+                loadCurrentTab();
+            else
+                backend.closeDocument();
+        }
+    }
+
+    function newNote() {
+        if (vaultRef && vaultRef.problem === "" && sidebarLoader.item) {
+            win.sidebarOpen = true;
+            (sidebarLoader.item as VaultSidebar).newNote();
+        } else {
+            backend.newWindow();
+        }
+    }
+
     function completePendingAction() {
         var action = pendingAction;
         pendingAction = "";
@@ -85,6 +303,11 @@ ApplicationWindow {
             close();
         } else if (action === "open") {
             backend.open(pendingOpenUrl);
+        } else if (action === "then") {
+            var step = pendingThen;
+            pendingThen = null;
+            if (step)
+                step();
         }
     }
 
@@ -256,12 +479,93 @@ ApplicationWindow {
 
     Shortcut {
         sequence: "Ctrl+N"
-        onActivated: backend.newWindow()
+        onActivated: win.newNote()
+    }
+
+    Shortcut {
+        sequence: "Ctrl+\\"
+        enabled: win.vaultRef !== null
+        onActivated: {
+            win.sidebarOpen = !win.sidebarOpen;
+            if (!win.sidebarOpen)
+                editor.forceActiveFocus();
+        }
+    }
+
+    Shortcut {
+        sequences: ["Ctrl+Return", "Ctrl+Enter"]
+        context: Qt.WindowShortcut
+        enabled: editor.activeFocus
+        onActivated: win.toggleTodo()
+    }
+
+    // Ctrl+Alt+1 to 6 make a heading of that level, 0 a plain paragraph.
+    Shortcut { sequence: "Ctrl+Alt+0"; enabled: editor.activeFocus; onActivated: win.setHeading(0) }
+    Shortcut { sequence: "Ctrl+Alt+1"; enabled: editor.activeFocus; onActivated: win.setHeading(1) }
+    Shortcut { sequence: "Ctrl+Alt+2"; enabled: editor.activeFocus; onActivated: win.setHeading(2) }
+    Shortcut { sequence: "Ctrl+Alt+3"; enabled: editor.activeFocus; onActivated: win.setHeading(3) }
+    Shortcut { sequence: "Ctrl+Alt+4"; enabled: editor.activeFocus; onActivated: win.setHeading(4) }
+    Shortcut { sequence: "Ctrl+Alt+5"; enabled: editor.activeFocus; onActivated: win.setHeading(5) }
+    Shortcut { sequence: "Ctrl+Alt+6"; enabled: editor.activeFocus; onActivated: win.setHeading(6) }
+
+    Shortcut {
+        sequence: "Ctrl+Shift+O"
+        enabled: win.outlineRef !== null
+        onActivated: win.outlineOpen = !win.outlineOpen
+    }
+
+    Shortcut {
+        sequence: "Ctrl+W"
+        enabled: win.tabbed && win.tabsRef.current >= 0
+        onActivated: win.closeTab(win.tabsRef.current)
+    }
+
+    Shortcut {
+        sequence: "Ctrl+Shift+T"
+        enabled: win.tabbed && win.tabsRef.canReopen
+        onActivated: win.reopenClosedTab()
+    }
+
+    Shortcut {
+        sequences: ["Ctrl+Tab", "Ctrl+PgDown"]
+        enabled: win.tabbed
+        onActivated: win.cycleTab(1)
+    }
+
+    Shortcut {
+        sequences: ["Ctrl+Shift+Tab", "Ctrl+Backtab", "Ctrl+PgUp"]
+        enabled: win.tabbed
+        onActivated: win.cycleTab(-1)
+    }
+
+    // Ctrl+1 to Ctrl+8 go to that tab, Ctrl+9 to the last, as in a browser.
+    Shortcut { sequence: "Ctrl+1"; enabled: win.tabbed; onActivated: win.showTab(0) }
+    Shortcut { sequence: "Ctrl+2"; enabled: win.tabbed; onActivated: win.showTab(1) }
+    Shortcut { sequence: "Ctrl+3"; enabled: win.tabbed; onActivated: win.showTab(2) }
+    Shortcut { sequence: "Ctrl+4"; enabled: win.tabbed; onActivated: win.showTab(3) }
+    Shortcut { sequence: "Ctrl+5"; enabled: win.tabbed; onActivated: win.showTab(4) }
+    Shortcut { sequence: "Ctrl+6"; enabled: win.tabbed; onActivated: win.showTab(5) }
+    Shortcut { sequence: "Ctrl+7"; enabled: win.tabbed; onActivated: win.showTab(6) }
+    Shortcut { sequence: "Ctrl+8"; enabled: win.tabbed; onActivated: win.showTab(7) }
+    Shortcut { sequence: "Ctrl+9"; enabled: win.tabbed; onActivated: win.showTab(win.tabsRef.count - 1) }
+
+    Shortcut {
+        sequence: "Ctrl+Shift+E"
+        enabled: win.vaultRef !== null
+        onActivated: {
+            win.sidebarOpen = true;
+            (sidebarLoader.item as VaultSidebar).focusTree();
+        }
     }
 
     Shortcut {
         sequence: "Ctrl+Shift+S"
         onActivated: backend.saveAsDialog()
+    }
+
+    Shortcut {
+        sequence: "Ctrl+Shift+F"
+        onActivated: fontPicker.opened ? fontPicker.close() : fontPicker.open()
     }
 
     Shortcut {
@@ -326,6 +630,17 @@ ApplicationWindow {
 
         // Inserting the file leaves the caret at its end; start at the top.
         function onFileOpened() {
+            if (win.keepCursorOnOpen >= 0) {
+                // A note reloaded in place, or a tab coming back, keeps the
+                // writer's place in it.
+                const contentY = win.keepScrollOnOpen >= 0 ? win.keepScrollOnOpen : editorFlick.contentY;
+                editor.cursorPosition = Math.min(win.keepCursorOnOpen, editor.length);
+                editorFlick.scrollTo(editorFlick.clampContentY(contentY));
+                win.keepCursorOnOpen = -1;
+                win.keepScrollOnOpen = -1;
+                return;
+            }
+            win.keepScrollOnOpen = -1;
             editor.cursorPosition = 0;
             editorFlick.scrollTo(0);
             if (win.searchOpen) {
@@ -342,9 +657,81 @@ ApplicationWindow {
         }
 
         function onExternalChangeDetected(deleted, locallyModified) {
+            // Alibi: a vault note that changed elsewhere (usually a sync from
+            // another device) while there was nothing unsaved here is simply
+            // reloaded; the version it replaces was saved, so nothing is lost.
+            if (!deleted && !locallyModified && win.vaultRef
+                    && win.vaultRef.contains(win.vaultRef.pathFor(backend.fileUrl))) {
+                win.keepCursorOnOpen = editor.cursorPosition;
+                win.keepScrollOnOpen = editorFlick.contentY;
+                backend.reloadFromDisk();
+                backend.setStatus(qsTr("Updated from another device"));
+                return;
+            }
+            // A note gone from disk with nothing unsaved in it (moved or
+            // removed elsewhere, or by a sync) just closes its tab.
+            if (deleted && !locallyModified && win.tabbed
+                    && win.tabsRef.currentPath === win.vaultRef.pathFor(backend.fileUrl)) {
+                win.tabsRef.remove(win.tabsRef.current);
+                win.loadCurrentTab();
+                backend.setStatus(qsTr("The note was removed outside Alibi"));
+                return;
+            }
             externalChangeDialog.deleted = deleted;
             externalChangeDialog.locallyModified = locallyModified;
             externalChangeDialog.open();
+        }
+    }
+
+    // The outline follows the text once typing pauses, as the search does.
+    Timer {
+        id: outlineDelay
+        interval: 250
+        onTriggered: win.outlineHeadings = win.outlineRef ? win.outlineRef.headings(backend.documentText()) : []
+    }
+
+    Connections {
+        target: editor
+        enabled: win.outlineRef !== null
+        function onTextChanged() { outlineDelay.restart(); }
+    }
+
+    // Which panels are open is remembered, with a vault (not in the tests,
+    // which would write to the real settings).
+    Loader {
+        id: layoutSettings
+        active: win.vaultRef !== null
+        sourceComponent: Settings {
+            category: "layout"
+            // An ini file hands booleans back as text.
+            function flag(key) {
+                var stored = value(key, true);
+                return stored !== false && stored !== "false";
+            }
+            Component.onCompleted: {
+                win.sidebarOpen = flag("sidebarOpen");
+                win.outlineOpen = flag("outlineOpen");
+            }
+        }
+    }
+    onSidebarOpenChanged: if (layoutSettings.item) (layoutSettings.item as Settings).setValue("sidebarOpen", sidebarOpen)
+    onOutlineOpenChanged: if (layoutSettings.item) (layoutSettings.item as Settings).setValue("outlineOpen", outlineOpen)
+
+    // Alibi: the sync tool behind the vault, when there is one.
+    readonly property var syncRef: typeof sync !== "undefined" ? sync : null
+
+    // Whatever ends up in the editor by another way (a file on the command
+    // line, a recovered draft, Save As) gets a tab too.
+    Connections {
+        target: backend
+        enabled: win.tabbed
+
+        function onFileUrlChanged() {
+            var path = win.vaultRef.pathFor(backend.fileUrl);
+            if (path === "" || path === win.tabsRef.currentPath)
+                return;
+            var existing = win.tabsRef.indexOf(path);
+            win.tabsRef.current = existing >= 0 ? existing : win.tabsRef.add(path, win.tabsRef.current);
         }
     }
 
@@ -352,7 +739,10 @@ ApplicationWindow {
         target: typeof filePicker !== "undefined" ? filePicker : null
 
         function onOpenSelected(url) {
-            win.requestOpen(url);
+            if (win.tabbed)
+                win.openNote(win.vaultRef.pathFor(url), true);
+            else
+                win.requestOpen(url);
         }
 
         function onSaveSelected(url) {
@@ -441,16 +831,94 @@ ApplicationWindow {
         LayoutMirroring.enabled: Qt.application.layoutDirection === Qt.RightToLeft
         LayoutMirroring.childrenInherit: true
 
+        Loader {
+            id: sidebarLoader
+            anchors.left: parent.left
+            anchors.top: parent.top
+            anchors.bottom: parent.bottom
+            width: win.sidebarWidth
+            visible: win.sidebarOpen
+            active: win.vaultRef !== null
+            sourceComponent: VaultSidebar {
+                vault: win.vaultRef
+                currentPath: win.vaultRef.pathFor(backend.fileUrl)
+                textScale: win.textScale
+                pageColor: win.pageColor
+                panelColor: win.panelColor
+                textColor: win.textColor
+                mutedColor: win.mutedColor
+                accentColor: backend.themeAccent
+                accentTextColor: backend.themeAccentForeground
+                selectionFill: win.selectionFill
+                selectionTextColor: win.selectionTextColor
+                prepareChange: win.settleOpenNote
+                onOpenRequested: function(path, newTab) { win.openNote(path, newTab); }
+                onCreatedNote: function(path) { win.openNote(path, true); }
+                onRenamed: function(oldPath, newPath) { win.noteRenamed(oldPath, newPath); }
+                onTrashed: function(path) { win.noteTrashed(path); }
+                onDoneWithKeyboard: editor.forceActiveFocus()
+            }
+        }
+
+        NoteTabs {
+            anchors.left: parent.left
+            anchors.right: parent.right
+            anchors.top: parent.top
+            anchors.leftMargin: win.sidebarWidth
+            height: win.tabBarHeight
+            visible: win.tabbed
+            tabs: win.tabsRef
+            modified: backend.modified
+            textScale: win.textScale
+            pageColor: win.pageColor
+            panelColor: win.panelColor
+            textColor: win.textColor
+            mutedColor: win.mutedColor
+            onSelected: function(index) { win.showTab(index); }
+            onCloseRequested: function(index) { win.closeTab(index); }
+        }
+
+        OutlinePanel {
+            anchors.right: parent.right
+            anchors.top: parent.top
+            anchors.bottom: parent.bottom
+            anchors.topMargin: win.tabBarHeight
+            width: win.outlineWidth
+            visible: win.outlineWidth > 0
+            headings: win.outlineHeadings
+            cursorPosition: editor.cursorPosition
+            textScale: win.textScale
+            panelColor: win.panelColor
+            textColor: win.textColor
+            mutedColor: win.mutedColor
+            accentColor: backend.themeAccent
+            onHeadingChosen: function(position, textStart) { win.goToHeading(position, textStart); }
+        }
+
+        // With every tab closed, the page says how to get a note back.
+        Label {
+            objectName: "noNoteOpen"
+            x: win.sidebarWidth + Math.round((win.pageWidth - width) / 2)
+            anchors.verticalCenter: parent.verticalCenter
+            visible: win.noNoteOpen
+            horizontalAlignment: Text.AlignHCenter
+            color: win.mutedColor
+            font.pixelSize: win.scaledSize(15)
+            lineHeight: 1.4
+            text: qsTr("No note open.") + "\n" + qsTr("Pick one on the left, or press Ctrl+N for a new one.")
+        }
+
         Flickable {
             id: editorFlick
             objectName: "editorScroll"
+            visible: !win.noNoteOpen
             anchors.fill: parent
-            anchors.leftMargin: 24
-            anchors.rightMargin: 24
+            anchors.leftMargin: 24 + win.sidebarWidth
+            anchors.rightMargin: 24 + win.outlineWidth
             // Inset the scrolling area by the footer strip at both ends, so
             // scrolled text never runs under the footer buttons, status, or
             // word count, and stops just as far short of the top edge.
-            anchors.topMargin: win.footerHeight
+            anchors.topMargin: win.footerHeight + win.tabBarHeight
             anchors.bottomMargin: win.footerHeight
             clip: true
             contentWidth: width
@@ -759,6 +1227,16 @@ ApplicationWindow {
                     }
                     // Raw, as its indentation is copied onto the next line.
                     var line = rawText().slice(lineStart, start);
+                    // Alibi: a todo goes on with an open box, and an empty
+                    // one ends the list, as an empty item does below.
+                    var todoNext = AlibiEditing.todoContinuation(line);
+                    if (todoNext !== null) {
+                        if (todoNext === "")
+                            EditorMutations.replaceRange(editor, lineStart, end, "\n");
+                        else
+                            replaceSelectionWith("\n" + todoNext);
+                        return;
+                    }
                     var match = line.match(/^(\s*)([-+*]|\d+[.)]|>+)\s+(.*)$/);
                     if (match) {
                         if (match[3].length === 0) {
@@ -1104,49 +1582,12 @@ ApplicationWindow {
             id: footerStatus
             anchors.left: parent.left
             anchors.bottom: parent.bottom
-            anchors.leftMargin: 12
+            anchors.leftMargin: 12 + win.sidebarWidth
             anchors.bottomMargin: 10
             spacing: win.scaledSize(12)
 
-            // Brighter while there are unsaved changes, as in Plain.
-            FooterIconButton {
-                objectName: "saveButton"
-                iconName: "save"
-                size: win.scaledSize(16)
-                iconColor: backend.modified ? win.textColor : win.mutedColor
-                opacity: backend.modified ? 0.9 : 0.55
-                tooltip: qsTr("Save")
-                tooltipColor: win.panelColor
-                tooltipTextColor: win.textColor
-                onClicked: backend.save()
-            }
-
-            FooterIconButton {
-                objectName: "openButton"
-                iconName: "open"
-                size: win.scaledSize(16)
-                iconColor: win.mutedColor
-                opacity: 0.55
-                tooltip: qsTr("Open")
-                tooltipColor: win.panelColor
-                tooltipTextColor: win.textColor
-                onClicked: backend.openDialog()
-            }
-
-            FooterIconButton {
-                id: fontButton
-                objectName: "fontButton"
-                iconName: "font"
-                size: win.scaledSize(16)
-                iconColor: win.mutedColor
-                opacity: 0.55
-                // Its tooltip would sit on the list it just opened.
-                tooltip: fontPicker.opened ? "" : qsTr("Font")
-                tooltipColor: win.panelColor
-                tooltipTextColor: win.textColor
-                onClicked: fontPicker.opened ? fontPicker.close() : fontPicker.open()
-            }
-
+            // Alibi: no Save, Open or Font buttons. Saving is automatic,
+            // notes open from the sidebar, and the font is on Ctrl+Shift+F.
             Label {
                 text: backend.status
                 color: win.mutedColor
@@ -1163,12 +1604,10 @@ ApplicationWindow {
         FontPicker {
             id: fontPicker
             objectName: "fontPicker"
-            // Parented to its button, so a press on the button is not a press
-            // outside that closes it only for the click to open it again.
-            parent: fontButton
-            // A popup is not mirrored with its parent, so it opens towards the
-            // window's middle from the footer's end it sits at.
-            x: Qt.application.layoutDirection === Qt.RightToLeft ? fontButton.width - width + 8 : -8
+            // Above the footer's start; a popup is not mirrored with its
+            // parent, so it opens towards the window's middle.
+            parent: footerStatus
+            x: Qt.application.layoutDirection === Qt.RightToLeft ? footerStatus.width - width + 8 : -8
             y: -height - 10
             width: win.scaledSize(320)
             maximumHeight: Math.min(win.scaledSize(440), win.height - 80)
@@ -1185,15 +1624,92 @@ ApplicationWindow {
         }
 
         Label {
+            id: wordCountLabel
             anchors.right: parent.right
             anchors.bottom: parent.bottom
-            anchors.rightMargin: 12
+            anchors.rightMargin: 12 + win.outlineWidth
             anchors.bottomMargin: 10
             text: qsTr("%n Words", "", backend.wordCount)
+            visible: !win.noNoteOpen
             color: win.mutedColor
             opacity: 0.75
             font.family: "IBM Plex Mono"
             font.pixelSize: win.scaledSize(11)
+        }
+
+        // Alibi: whether the vault is in step with the other devices. Quiet
+        // while all is well; the details are in its tooltip.
+        Row {
+            id: syncStatus
+            objectName: "syncStatus"
+            readonly property string syncState: win.syncRef ? win.syncRef.state : "off"
+            readonly property bool trouble: syncState === "error" || syncState === "unavailable"
+            anchors.right: wordCountLabel.visible ? wordCountLabel.left : parent.right
+            anchors.rightMargin: wordCountLabel.visible ? win.scaledSize(16) : 12 + win.outlineWidth
+            anchors.verticalCenter: wordCountLabel.verticalCenter
+            spacing: win.scaledSize(6)
+            visible: syncState !== "off"
+
+            Rectangle {
+                anchors.verticalCenter: parent.verticalCenter
+                width: win.scaledSize(7)
+                height: width
+                radius: width / 2
+                color: syncStatus.syncState === "syncing" ? backend.themeAccent
+                     : syncStatus.trouble ? "#d79921"
+                     : syncStatus.syncState === "idle" ? win.mutedColor
+                     : "transparent"
+                border.width: syncStatus.syncState === "offline" ? 1 : 0
+                border.color: win.mutedColor
+            }
+
+            Label {
+                objectName: "syncStatusText"
+                text: {
+                    switch (syncStatus.syncState) {
+                    case "idle": return qsTr("Synced");
+                    case "syncing": return qsTr("Syncing…");
+                    case "offline":
+                        return win.syncRef.devices.length === 1
+                            ? qsTr("%1 offline").arg(win.syncRef.devices[0])
+                            : qsTr("No device online");
+                    case "unavailable": return qsTr("Syncthing isn't running");
+                    case "error": return qsTr("Sync problem");
+                    }
+                    return "";
+                }
+                color: syncStatus.trouble ? "#d79921" : win.mutedColor
+                opacity: syncStatus.trouble ? 1 : 0.75
+                font.family: "IBM Plex Mono"
+                font.pixelSize: win.scaledSize(11)
+
+                MouseArea {
+                    id: syncHover
+                    anchors.fill: parent
+                    hoverEnabled: true
+                }
+
+                ToolTip {
+                    visible: syncHover.containsMouse
+                    delay: 300
+                    text: {
+                        if (!win.syncRef)
+                            return "";
+                        var lines = [];
+                        for (var i = 0; i < win.syncRef.devices.length; ++i) {
+                            var name = win.syncRef.devices[i];
+                            lines.push(win.syncRef.devicesOnline.indexOf(name) >= 0
+                                       ? qsTr("%1: connected").arg(name)
+                                       : qsTr("%1: not connected").arg(name));
+                        }
+                        if (!isNaN(win.syncRef.lastSynced))
+                            lines.push(qsTr("Last in sync: %1").arg(win.syncRef.lastSynced.toLocaleString(Qt.locale(), Locale.ShortFormat)));
+                        if (win.syncRef.problem !== "")
+                            lines.push(win.syncRef.problem);
+                        return lines.join("\n");
+                    }
+                }
+            }
         }
 
 
@@ -1201,9 +1717,9 @@ ApplicationWindow {
             anchors.top: parent.top
             anchors.left: parent.left
             anchors.right: parent.right
-            anchors.topMargin: 12
-            anchors.leftMargin: 12
-            anchors.rightMargin: 12
+            anchors.topMargin: 12 + win.tabBarHeight
+            anchors.leftMargin: 12 + win.sidebarWidth
+            anchors.rightMargin: 12 + win.outlineWidth
             height: win.scaledSize(win.replaceOpen ? 104 : 56)
             visible: win.searchOpen
             z: 10

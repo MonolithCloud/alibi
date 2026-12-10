@@ -37,7 +37,6 @@
   "link text": "লিংকের লেখা",
   "Markdown files": "Markdown ফাইল",
   "New file %1": "নতুন ফাইল %1",
-  "New Window": "নতুন উইন্ডো",
   "Next Match in Find": "খোঁজায় পরবর্তী মিল",
   "Only local files can be opened.": "শুধু স্থানীয় ফাইল খোলা যায়।",
   "Only local files can be saved.": "শুধু স্থানীয় ফাইল সংরক্ষণ করা যায়।",
@@ -64,11 +63,10 @@
   "Start writing": "লেখা শুরু করুন",
   "Strikethrough": "কাটা দাগ",
   "There is no document to print.": "প্রিন্ট করার মতো কোনো নথি নেই।",
-  "This file changed outside Omawrite.": "এই ফাইলটি Omawrite-এর বাইরে পরিবর্তিত হয়েছে।",
-  "This file changed outside Omawrite. Reloading will discard your changes.": "এই ফাইলটি Omawrite-এর বাইরে পরিবর্তিত হয়েছে। পুনরায় লোড করলে আপনার পরিবর্তনগুলো বাদ যাবে।",
-  "This file was removed outside Omawrite. Keep your text as an unsaved document?": "এই ফাইলটি Omawrite-এর বাইরে সরানো হয়েছে। আপনার লেখা কি অসংরক্ষিত নথি হিসেবে রাখবেন?",
+  "This file changed outside Alibi.": "এই ফাইলটি Alibi-এর বাইরে পরিবর্তিত হয়েছে।",
+  "This file changed outside Alibi. Reloading will discard your changes.": "এই ফাইলটি Alibi-এর বাইরে পরিবর্তিত হয়েছে। পুনরায় লোড করলে আপনার পরিবর্তনগুলো বাদ যাবে।",
+  "This file was removed outside Alibi. Keep your text as an unsaved document?": "এই ফাইলটি Alibi-এর বাইরে সরানো হয়েছে। আপনার লেখা কি অসংরক্ষিত নথি হিসেবে রাখবেন?",
   "Undo": "পূর্বাবস্থায় ফেরান",
   "Unsaved changes": "অসংরক্ষিত পরিবর্তন",
-  "Untitled": "শিরোনামহীন",
-  "Write": "লিখুন"
+  "Untitled": "শিরোনামহীন"
 }

@@ -37,7 +37,6 @@
   "link text": "Linktext",
   "Markdown files": "Markdown-Dateien",
   "New file %1": "Neue Datei %1",
-  "New Window": "Neues Fenster",
   "Next Match in Find": "Nächster Treffer der Suche",
   "Only local files can be opened.": "Nur lokale Dateien können geöffnet werden.",
   "Only local files can be saved.": "Nur lokale Dateien können gespeichert werden.",
@@ -64,11 +63,10 @@
   "Start writing": "Losschreiben",
   "Strikethrough": "Durchgestrichen",
   "There is no document to print.": "Es gibt kein Dokument zum Drucken.",
-  "This file changed outside Omawrite.": "Diese Datei wurde außerhalb von Omawrite geändert.",
-  "This file changed outside Omawrite. Reloading will discard your changes.": "Diese Datei wurde außerhalb von Omawrite geändert. Beim Neuladen gehen die eigenen Änderungen verloren.",
-  "This file was removed outside Omawrite. Keep your text as an unsaved document?": "Diese Datei wurde außerhalb von Omawrite entfernt. Den Text als nicht gespeichertes Dokument behalten?",
+  "This file changed outside Alibi.": "Diese Datei wurde außerhalb von Alibi geändert.",
+  "This file changed outside Alibi. Reloading will discard your changes.": "Diese Datei wurde außerhalb von Alibi geändert. Beim Neuladen gehen die eigenen Änderungen verloren.",
+  "This file was removed outside Alibi. Keep your text as an unsaved document?": "Diese Datei wurde außerhalb von Alibi entfernt. Den Text als nicht gespeichertes Dokument behalten?",
   "Undo": "Rückgängig",
   "Unsaved changes": "Nicht gespeicherte Änderungen",
-  "Untitled": "Unbenannt",
-  "Write": "Schreiben"
+  "Untitled": "Unbenannt"
 }

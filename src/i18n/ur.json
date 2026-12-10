@@ -37,7 +37,6 @@
   "link text": "لنک کا متن",
   "Markdown files": "Markdown فائلیں",
   "New file %1": "نئی فائل %1",
-  "New Window": "نئی ونڈو",
   "Next Match in Find": "تلاش میں اگلا نتیجہ",
   "Only local files can be opened.": "صرف مقامی فائلیں کھولی جا سکتی ہیں۔",
   "Only local files can be saved.": "صرف مقامی فائلیں محفوظ کی جا سکتی ہیں۔",
@@ -64,11 +63,10 @@
   "Start writing": "لکھنا شروع کریں",
   "Strikethrough": "اسٹرائیک تھرو",
   "There is no document to print.": "پرنٹ کرنے کے لیے کوئی دستاویز نہیں ہے۔",
-  "This file changed outside Omawrite.": "یہ فائل Omawrite کے باہر تبدیل ہوئی۔",
-  "This file changed outside Omawrite. Reloading will discard your changes.": "یہ فائل Omawrite کے باہر تبدیل ہوئی۔ دوبارہ لوڈ کرنے سے آپ کی تبدیلیاں ضائع ہو جائیں گی۔",
-  "This file was removed outside Omawrite. Keep your text as an unsaved document?": "یہ فائل Omawrite کے باہر ہٹا دی گئی۔ اپنا متن غیر محفوظ دستاویز کے طور پر رکھیں؟",
+  "This file changed outside Alibi.": "یہ فائل Alibi کے باہر تبدیل ہوئی۔",
+  "This file changed outside Alibi. Reloading will discard your changes.": "یہ فائل Alibi کے باہر تبدیل ہوئی۔ دوبارہ لوڈ کرنے سے آپ کی تبدیلیاں ضائع ہو جائیں گی۔",
+  "This file was removed outside Alibi. Keep your text as an unsaved document?": "یہ فائل Alibi کے باہر ہٹا دی گئی۔ اپنا متن غیر محفوظ دستاویز کے طور پر رکھیں؟",
   "Undo": "کالعدم کریں",
   "Unsaved changes": "غیر محفوظ تبدیلیاں",
-  "Untitled": "بلا عنوان",
-  "Write": "لکھیں"
+  "Untitled": "بلا عنوان"
 }

@@ -39,7 +39,6 @@
   "link text": "текст посилання",
   "Markdown files": "Файли Markdown",
   "New file %1": "Новий файл %1",
-  "New Window": "Нове вікно",
   "Next Match in Find": "Наступний збіг у пошуку",
   "Only local files can be opened.": "Відкривати можна лише локальні файли.",
   "Only local files can be saved.": "Зберігати можна лише локальні файли.",
@@ -66,11 +65,10 @@
   "Start writing": "Почніть писати",
   "Strikethrough": "Закреслений",
   "There is no document to print.": "Немає документа для друку.",
-  "This file changed outside Omawrite.": "Цей файл змінено поза Omawrite.",
-  "This file changed outside Omawrite. Reloading will discard your changes.": "Цей файл змінено поза Omawrite. Перезавантаження відкине ваші зміни.",
-  "This file was removed outside Omawrite. Keep your text as an unsaved document?": "Цей файл вилучено поза Omawrite. Залишити ваш текст як незбережений документ?",
+  "This file changed outside Alibi.": "Цей файл змінено поза Alibi.",
+  "This file changed outside Alibi. Reloading will discard your changes.": "Цей файл змінено поза Alibi. Перезавантаження відкине ваші зміни.",
+  "This file was removed outside Alibi. Keep your text as an unsaved document?": "Цей файл вилучено поза Alibi. Залишити ваш текст як незбережений документ?",
   "Undo": "Скасувати",
   "Unsaved changes": "Незбережені зміни",
-  "Untitled": "Без назви",
-  "Write": "Письмо"
+  "Untitled": "Без назви"
 }

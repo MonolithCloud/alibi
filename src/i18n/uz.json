@@ -37,7 +37,6 @@
   "link text": "havola matni",
   "Markdown files": "Markdown fayllari",
   "New file %1": "Yangi fayl %1",
-  "New Window": "Yangi oyna",
   "Next Match in Find": "Qidiruvdagi keyingi moslik",
   "Only local files can be opened.": "Faqat mahalliy fayllarni ochish mumkin.",
   "Only local files can be saved.": "Faqat mahalliy fayllarni saqlash mumkin.",
@@ -64,11 +63,10 @@
   "Start writing": "Yozishni boshlang",
   "Strikethrough": "Ustidan chizilgan",
   "There is no document to print.": "Chop etish uchun hujjat yoʻq.",
-  "This file changed outside Omawrite.": "Bu fayl Omawrite tashqarisida oʻzgartirildi.",
-  "This file changed outside Omawrite. Reloading will discard your changes.": "Bu fayl Omawrite tashqarisida oʻzgartirildi. Qayta yuklash oʻzgarishlaringizni yoʻqotadi.",
-  "This file was removed outside Omawrite. Keep your text as an unsaved document?": "Bu fayl Omawrite tashqarisida oʻchirildi. Matningiz saqlanmagan hujjat sifatida qolsinmi?",
+  "This file changed outside Alibi.": "Bu fayl Alibi tashqarisida oʻzgartirildi.",
+  "This file changed outside Alibi. Reloading will discard your changes.": "Bu fayl Alibi tashqarisida oʻzgartirildi. Qayta yuklash oʻzgarishlaringizni yoʻqotadi.",
+  "This file was removed outside Alibi. Keep your text as an unsaved document?": "Bu fayl Alibi tashqarisida oʻchirildi. Matningiz saqlanmagan hujjat sifatida qolsinmi?",
   "Undo": "Ortga qaytarish",
   "Unsaved changes": "Saqlanmagan oʻzgarishlar",
-  "Untitled": "Nomsiz",
-  "Write": "Yozish"
+  "Untitled": "Nomsiz"
 }

@@ -37,7 +37,6 @@
   "link text": "linktekst",
   "Markdown files": "Markdown-bestanden",
   "New file %1": "Nieuw bestand %1",
-  "New Window": "Nieuw venster",
   "Next Match in Find": "Volgende zoekresultaat",
   "Only local files can be opened.": "Alleen lokale bestanden kunnen worden geopend.",
   "Only local files can be saved.": "Alleen lokale bestanden kunnen worden opgeslagen.",
@@ -64,11 +63,10 @@
   "Start writing": "Begin met schrijven",
   "Strikethrough": "Doorhalen",
   "There is no document to print.": "Er is geen document om af te drukken.",
-  "This file changed outside Omawrite.": "Dit bestand is buiten Omawrite gewijzigd.",
-  "This file changed outside Omawrite. Reloading will discard your changes.": "Dit bestand is buiten Omawrite gewijzigd. Opnieuw laden verwijdert je wijzigingen.",
-  "This file was removed outside Omawrite. Keep your text as an unsaved document?": "Dit bestand is buiten Omawrite verwijderd. Je tekst behouden als niet-opgeslagen document?",
+  "This file changed outside Alibi.": "Dit bestand is buiten Alibi gewijzigd.",
+  "This file changed outside Alibi. Reloading will discard your changes.": "Dit bestand is buiten Alibi gewijzigd. Opnieuw laden verwijdert je wijzigingen.",
+  "This file was removed outside Alibi. Keep your text as an unsaved document?": "Dit bestand is buiten Alibi verwijderd. Je tekst behouden als niet-opgeslagen document?",
   "Undo": "Ongedaan maken",
   "Unsaved changes": "Niet-opgeslagen wijzigingen",
-  "Untitled": "Naamloos",
-  "Write": "Schrijven"
+  "Untitled": "Naamloos"
 }

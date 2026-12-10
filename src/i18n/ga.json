@@ -40,7 +40,6 @@
   "link text": "téacs an naisc",
   "Markdown files": "Comhaid Markdown",
   "New file %1": "Comhad nua %1",
-  "New Window": "Fuinneog nua",
   "Next Match in Find": "An chéad toradh eile",
   "Only local files can be opened.": "Ní féidir ach comhaid áitiúla a oscailt.",
   "Only local files can be saved.": "Ní féidir ach comhaid áitiúla a shábháil.",
@@ -67,11 +66,10 @@
   "Start writing": "Tosaigh ag scríobh",
   "Strikethrough": "Líne tríd",
   "There is no document to print.": "Níl aon cháipéis le priontáil.",
-  "This file changed outside Omawrite.": "Athraíodh an comhad seo lasmuigh de Omawrite.",
-  "This file changed outside Omawrite. Reloading will discard your changes.": "Athraíodh an comhad seo lasmuigh de Omawrite. Má athlódáiltear é, caillfear d'athruithe.",
-  "This file was removed outside Omawrite. Keep your text as an unsaved document?": "Baineadh an comhad seo lasmuigh de Omawrite. An gcoinneofar do théacs mar cháipéis gan sábháil?",
+  "This file changed outside Alibi.": "Athraíodh an comhad seo lasmuigh de Alibi.",
+  "This file changed outside Alibi. Reloading will discard your changes.": "Athraíodh an comhad seo lasmuigh de Alibi. Má athlódáiltear é, caillfear d'athruithe.",
+  "This file was removed outside Alibi. Keep your text as an unsaved document?": "Baineadh an comhad seo lasmuigh de Alibi. An gcoinneofar do théacs mar cháipéis gan sábháil?",
   "Undo": "Cealaigh",
   "Unsaved changes": "Athruithe gan sábháil",
-  "Untitled": "Gan teideal",
-  "Write": "Scríobh"
+  "Untitled": "Gan teideal"
 }

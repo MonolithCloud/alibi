@@ -37,7 +37,6 @@
   "link text": "लिंक टेक्स्ट",
   "Markdown files": "Markdown फ़ाइलें",
   "New file %1": "नई फ़ाइल %1",
-  "New Window": "नई विंडो",
   "Next Match in Find": "अगला मिलान",
   "Only local files can be opened.": "केवल स्थानीय फ़ाइलें खोली जा सकती हैं।",
   "Only local files can be saved.": "केवल स्थानीय फ़ाइलें सहेजी जा सकती हैं।",
@@ -64,11 +63,10 @@
   "Start writing": "लिखना शुरू करें",
   "Strikethrough": "स्ट्राइकथ्रू",
   "There is no document to print.": "प्रिंट करने के लिए कोई दस्तावेज़ नहीं है।",
-  "This file changed outside Omawrite.": "यह फ़ाइल Omawrite के बाहर बदली गई।",
-  "This file changed outside Omawrite. Reloading will discard your changes.": "यह फ़ाइल Omawrite के बाहर बदली गई। फिर से लोड करने पर आपके बदलाव हट जाएँगे।",
-  "This file was removed outside Omawrite. Keep your text as an unsaved document?": "यह फ़ाइल Omawrite के बाहर हटा दी गई। अपना टेक्स्ट बिना सहेजे दस्तावेज़ के रूप में रखें?",
+  "This file changed outside Alibi.": "यह फ़ाइल Alibi के बाहर बदली गई।",
+  "This file changed outside Alibi. Reloading will discard your changes.": "यह फ़ाइल Alibi के बाहर बदली गई। फिर से लोड करने पर आपके बदलाव हट जाएँगे।",
+  "This file was removed outside Alibi. Keep your text as an unsaved document?": "यह फ़ाइल Alibi के बाहर हटा दी गई। अपना टेक्स्ट बिना सहेजे दस्तावेज़ के रूप में रखें?",
   "Undo": "पूर्ववत करें",
   "Unsaved changes": "बिना सहेजे बदलाव",
-  "Untitled": "बिना शीर्षक",
-  "Write": "लिखें"
+  "Untitled": "बिना शीर्षक"
 }

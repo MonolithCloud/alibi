@@ -38,7 +38,6 @@
   "link text": "text legătură",
   "Markdown files": "Fișiere Markdown",
   "New file %1": "Fișier nou %1",
-  "New Window": "Fereastră nouă",
   "Next Match in Find": "Următoarea potrivire în căutare",
   "Only local files can be opened.": "Doar fișierele locale pot fi deschise.",
   "Only local files can be saved.": "Doar fișierele locale pot fi salvate.",
@@ -65,11 +64,10 @@
   "Start writing": "Începe să scrii",
   "Strikethrough": "Tăiat",
   "There is no document to print.": "Nu există niciun document de tipărit.",
-  "This file changed outside Omawrite.": "Acest fișier a fost modificat în afara Omawrite.",
-  "This file changed outside Omawrite. Reloading will discard your changes.": "Acest fișier a fost modificat în afara Omawrite. Reîncărcarea va elimina modificările tale.",
-  "This file was removed outside Omawrite. Keep your text as an unsaved document?": "Acest fișier a fost eliminat în afara Omawrite. Păstrezi textul ca document nesalvat?",
+  "This file changed outside Alibi.": "Acest fișier a fost modificat în afara Alibi.",
+  "This file changed outside Alibi. Reloading will discard your changes.": "Acest fișier a fost modificat în afara Alibi. Reîncărcarea va elimina modificările tale.",
+  "This file was removed outside Alibi. Keep your text as an unsaved document?": "Acest fișier a fost eliminat în afara Alibi. Păstrezi textul ca document nesalvat?",
   "Undo": "Anulează",
   "Unsaved changes": "Modificări nesalvate",
-  "Untitled": "Fără titlu",
-  "Write": "Scriere"
+  "Untitled": "Fără titlu"
 }

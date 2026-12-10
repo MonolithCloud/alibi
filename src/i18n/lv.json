@@ -38,7 +38,6 @@
   "link text": "saites teksts",
   "Markdown files": "Markdown faili",
   "New file %1": "Jauns fails %1",
-  "New Window": "Jauns logs",
   "Next Match in Find": "Nākamais meklēšanas rezultāts",
   "Only local files can be opened.": "Var atvērt tikai lokālus failus.",
   "Only local files can be saved.": "Var saglabāt tikai lokālus failus.",
@@ -65,11 +64,10 @@
   "Start writing": "Sāciet rakstīt",
   "Strikethrough": "Pārsvītrojums",
   "There is no document to print.": "Nav dokumenta, ko drukāt.",
-  "This file changed outside Omawrite.": "Šis fails tika mainīts ārpus Omawrite.",
-  "This file changed outside Omawrite. Reloading will discard your changes.": "Šis fails tika mainīts ārpus Omawrite. Pārlādējot jūsu izmaiņas tiks zaudētas.",
-  "This file was removed outside Omawrite. Keep your text as an unsaved document?": "Šis fails tika noņemts ārpus Omawrite. Paturēt tekstu kā nesaglabātu dokumentu?",
+  "This file changed outside Alibi.": "Šis fails tika mainīts ārpus Alibi.",
+  "This file changed outside Alibi. Reloading will discard your changes.": "Šis fails tika mainīts ārpus Alibi. Pārlādējot jūsu izmaiņas tiks zaudētas.",
+  "This file was removed outside Alibi. Keep your text as an unsaved document?": "Šis fails tika noņemts ārpus Alibi. Paturēt tekstu kā nesaglabātu dokumentu?",
   "Undo": "Atsaukt",
   "Unsaved changes": "Nesaglabātas izmaiņas",
-  "Untitled": "Bez nosaukuma",
-  "Write": "Rakstīšana"
+  "Untitled": "Bez nosaukuma"
 }
