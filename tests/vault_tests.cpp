@@ -767,6 +767,23 @@ private slots:
         drag(rowCenter(note), page);
         QVERIFY(QFileInfo::exists(note));
 
+        // With more notes than fit, the tree's scroll bar shows as soon as the
+        // pointer is over the tree, not only over the bar.
+        for (int i = 0; i < 40; ++i)
+            QVERIFY(write(dir.filePath(QStringLiteral("many/%1.md").arg(i)), "x"));
+        vault.setExpanded(dir.filePath(QStringLiteral("many")), true);
+        auto *bar = window->findChild<QQuickItem *>(QStringLiteral("treeScrollBar"));
+        QVERIFY(bar);
+        auto *thumb = bar->property("contentItem").value<QQuickItem *>();
+        QVERIFY(thumb);
+        QTRY_VERIFY(bar->property("size").toReal() < 1);
+        QTest::mouseMove(window, QPoint(900, 400));
+        QTRY_VERIFY(!thumb->isVisible());
+        QTest::mouseMove(window, tree->mapToScene(QPointF(40, 40)).toPoint());
+        QTRY_VERIFY(thumb->isVisible());
+        QTest::mouseMove(window, QPoint(900, 400));
+        QTRY_VERIFY(!thumb->isVisible());
+
         // The tree's edge drags wider, and a double click puts it back.
         auto *edge = window->findChild<QQuickItem *>(QStringLiteral("sidebarEdge"));
         QVERIFY(edge);

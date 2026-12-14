@@ -157,7 +157,7 @@ FocusScope {
                 spacing: 1
                 boundsBehavior: Flickable.StopAtBounds
                 highlightMoveDuration: 0
-                ScrollBar.vertical: UiScrollBar {}
+                ScrollBar.vertical: UiScrollBar { objectName: "treeScrollBar" }
 
                 Keys.onPressed: function(event) {
                     var item = root.selected;

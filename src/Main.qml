@@ -1096,6 +1096,7 @@ ApplicationWindow {
             // inside its margin.
             ScrollBar.vertical: UiScrollBar {
                 parent: editorFlick.parent
+                area: editorFlick
                 anchors.top: editorFlick.top
                 anchors.bottom: editorFlick.bottom
                 anchors.right: parent.right
