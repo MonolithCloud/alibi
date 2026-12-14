@@ -56,8 +56,29 @@ ApplicationWindow {
     property bool outlineOpen: true
     // It steps aside while the window is too narrow for it and a comfortable
     // page, and comes back when there is room.
-    readonly property bool outlineFits: width - sidebarWidth - chromeSize(250) >= scaledSize(640)
-    readonly property int outlineWidth: outlineRef && outlineOpen && outlineFits && !noNoteOpen ? chromeSize(250) : 0
+    readonly property bool outlineFits: width - sidebarWidth - chromeSize(250) >= scaledSize(560)
+    readonly property bool outlineAvailable: outlineRef !== null && !noNoteOpen
+    readonly property int outlineWidth: outlineAvailable && outlineOpen && outlineFits ? chromeSize(250) : 0
+    // Where it doesn't fit, it slides over the page instead when asked for
+    // (its button, Ctrl+Shift+O), and goes again once a heading is picked,
+    // on Escape, or on a click on the page.
+    property bool outlineDrawerOpen: false
+    readonly property bool outlineDrawer: outlineAvailable && !outlineFits && outlineDrawerOpen
+    readonly property bool outlineShown: outlineWidth > 0 || outlineDrawer
+    onOutlineFitsChanged: outlineDrawerOpen = false
+
+    function toggleOutline() {
+        if (outlineFits)
+            outlineOpen = !outlineOpen;
+        else
+            outlineDrawerOpen = !outlineDrawerOpen;
+    }
+
+    function toggleSidebar() {
+        sidebarOpen = !sidebarOpen;
+        if (!sidebarOpen)
+            editor.forceActiveFocus();
+    }
     property var outlineHeadings: []
     readonly property int pageWidth: width - sidebarWidth - outlineWidth
     // The open notes as tabs, again only with a vault.
@@ -495,11 +516,7 @@ ApplicationWindow {
     Shortcut {
         sequence: "Ctrl+\\"
         enabled: win.vaultRef !== null
-        onActivated: {
-            win.sidebarOpen = !win.sidebarOpen;
-            if (!win.sidebarOpen)
-                editor.forceActiveFocus();
-        }
+        onActivated: win.toggleSidebar()
     }
 
     Shortcut {
@@ -526,8 +543,17 @@ ApplicationWindow {
 
     Shortcut {
         sequence: "Ctrl+Shift+O"
-        enabled: win.outlineRef !== null
-        onActivated: win.outlineOpen = !win.outlineOpen
+        enabled: win.outlineAvailable
+        onActivated: win.toggleOutline()
+    }
+
+    Shortcut {
+        sequence: "Escape"
+        enabled: win.outlineDrawer
+        onActivated: {
+            win.outlineDrawerOpen = false;
+            editor.forceActiveFocus();
+        }
     }
 
     Shortcut {
@@ -901,20 +927,49 @@ ApplicationWindow {
             visible: win.tabbed
             tabs: win.tabsRef
             modified: backend.modified
+            sidebarAvailable: win.vaultRef !== null
+            sidebarShown: win.sidebarOpen
+            outlineAvailable: win.outlineAvailable
+            outlineShown: win.outlineShown
+            onSidebarToggleRequested: win.toggleSidebar()
+            onOutlineToggleRequested: win.toggleOutline()
             onSelected: function(index) { win.showTab(index); }
             onCloseRequested: function(index) { win.closeTab(index); }
         }
 
+        // Over the page while the outline is a drawer: a click on it closes
+        // the drawer, and the page dims a little so the drawer reads on top.
+        Rectangle {
+            anchors.fill: parent
+            anchors.topMargin: win.tabBarHeight
+            anchors.leftMargin: win.sidebarWidth
+            z: 29
+            visible: win.outlineDrawer
+            color: Qt.rgba(0, 0, 0, 0.25)
+            MouseArea {
+                anchors.fill: parent
+                onClicked: {
+                    win.outlineDrawerOpen = false;
+                    editor.forceActiveFocus();
+                }
+            }
+        }
+
         OutlinePanel {
+            objectName: "outlineDock"
             anchors.right: parent.right
             anchors.top: parent.top
             anchors.bottom: parent.bottom
             anchors.topMargin: win.tabBarHeight
-            width: win.outlineWidth
-            visible: win.outlineWidth > 0
+            width: win.chromeSize(250)
+            z: win.outlineDrawer ? 30 : 0
+            visible: win.outlineShown
             headings: win.outlineHeadings
             cursorPosition: editor.cursorPosition
-            onHeadingChosen: function(position, textStart) { win.goToHeading(position, textStart); }
+            onHeadingChosen: function(position, textStart) {
+                win.outlineDrawerOpen = false;
+                win.goToHeading(position, textStart);
+            }
         }
 
         // With every tab closed, the page says how to get a note back.

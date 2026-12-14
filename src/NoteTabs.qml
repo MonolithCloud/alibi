@@ -12,9 +12,17 @@ Rectangle {
     property var tabs
     // Whether the note in front has words not yet written to its file.
     property bool modified: false
+    // The panels on either side, which the buttons at the band's ends open
+    // and close.
+    property bool sidebarAvailable: true
+    property bool sidebarShown: true
+    property bool outlineAvailable: true
+    property bool outlineShown: true
 
     signal selected(int index)
     signal closeRequested(int index)
+    signal sidebarToggleRequested()
+    signal outlineToggleRequested()
 
     function scaled(pixels) {
         return Math.max(1, Math.round(pixels * theme.textScale));
@@ -31,11 +39,45 @@ Rectangle {
         color: Qt.alpha(theme.foreground, 0.12)
     }
 
+    IconButton {
+        id: sidebarButton
+        objectName: "sidebarToggle"
+        anchors.left: parent.left
+        anchors.leftMargin: 6
+        anchors.verticalCenter: parent.verticalCenter
+        visible: root.sidebarAvailable
+        glyph: "panel-left"
+        glyphSize: 17
+        quiet: !root.sidebarShown
+        active: root.sidebarShown
+        text: root.sidebarShown ? qsTr("Hide notes") + " (Ctrl+\\)" : qsTr("Show notes") + " (Ctrl+\\)"
+        onClicked: root.sidebarToggleRequested()
+    }
+
+    IconButton {
+        id: outlineButton
+        objectName: "outlineToggle"
+        anchors.right: parent.right
+        anchors.rightMargin: 6
+        anchors.verticalCenter: parent.verticalCenter
+        visible: root.outlineAvailable
+        glyph: "panel-right"
+        glyphSize: 17
+        quiet: !root.outlineShown
+        active: root.outlineShown
+        text: root.outlineShown ? qsTr("Hide outline") + " (Ctrl+Shift+O)" : qsTr("Show outline") + " (Ctrl+Shift+O)"
+        onClicked: root.outlineToggleRequested()
+    }
+
     ListView {
         id: strip
         objectName: "tabStrip"
-        anchors.fill: parent
-        anchors.leftMargin: 8
+        anchors.top: parent.top
+        anchors.bottom: parent.bottom
+        anchors.left: sidebarButton.visible ? sidebarButton.right : parent.left
+        anchors.right: outlineButton.visible ? outlineButton.left : parent.right
+        anchors.leftMargin: 4
+        anchors.rightMargin: 4
         orientation: ListView.Horizontal
         boundsBehavior: Flickable.StopAtBounds
         clip: true
