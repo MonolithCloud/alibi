@@ -1867,6 +1867,33 @@ private slots:
         QCOMPARE(highlightFor("color3 = \"#e0af68\"\n"), QStringLiteral("#e0af68"));
         QCOMPARE(highlightFor("color3 = \"#e0af68\"\nyellow = \"#f9e2af\"\n"), QStringLiteral("#f9e2af"));
         QCOMPARE(highlightFor("accent = \"#89b4fa\"\n"), QString());
+
+        // Chapters take red and sections green, by name or, for a theme that
+        // only numbers its palette, by number; nothing deeper is coloured.
+        highlightFor("red = \"#f38ba8\"\ngreen = \"#a6e3a1\"\nyellow = \"#f9e2af\"\n"
+                     "blue = \"#89b4fa\"\ncolor1 = \"#000001\"\n");
+        QCOMPARE(backend.themeHeadingColors(), QStringList({"#f38ba8", "#a6e3a1"}));
+        highlightFor("color1 = \"#100000\"\ncolor4 = \"#000010\"\n");
+        QCOMPARE(backend.themeHeadingColors(), QStringList({"#100000", ""}));
+    }
+
+    void coloursHeadingsByLevel() {
+        QTextDocument document;
+        document.setPlainText(QStringLiteral("# One\n## Two\n#### Four"));
+        MarkdownHighlighter highlighter(&document);
+        highlighter.setTheme(true, "#101010", "#eeeeee", "#5584aa", "#23372b", QString(),
+                             {"#f38ba8", "#a6e3a1", "", "#89b4fa"});
+        highlighter.rehighlight();
+        const auto colourOf = [&](int block) {
+            return document.findBlockByNumber(block).layout()->formats().constLast()
+                .format.foreground().color().name();
+        };
+        QCOMPARE(colourOf(0), QStringLiteral("#f38ba8"));
+        QCOMPARE(colourOf(1), QStringLiteral("#a6e3a1"));
+        QCOMPARE(colourOf(2), QStringLiteral("#89b4fa"));
+        // A level the theme has no colour for stays in the text's colour.
+        document.setPlainText(QStringLiteral("### Three"));
+        QCOMPARE(colourOf(0), QStringLiteral("#eeeeee"));
     }
 
     void takesTheCodePanelFromTheTheme() {

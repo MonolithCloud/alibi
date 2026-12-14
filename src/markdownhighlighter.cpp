@@ -28,12 +28,15 @@ MarkdownHighlighter::MarkdownHighlighter(QTextDocument *document)
 // One setter for the whole theme, so a theme change rehighlights once.
 void MarkdownHighlighter::setTheme(bool darkMode, const QString &background,
                                    const QString &foreground, const QString &accent,
-                                   const QString &codeBackground, const QString &highlight) {
+                                   const QString &codeBackground, const QString &highlight,
+                                   const QStringList &headingColors) {
     if (m_darkMode == darkMode && m_customBackground == background
             && m_customForeground == foreground && m_customAccent == accent
-            && m_customCodeBackground == codeBackground && m_customHighlight == highlight)
+            && m_customCodeBackground == codeBackground && m_customHighlight == highlight
+            && m_customHeadingColors == headingColors)
         return;
     m_customHighlight = highlight;
+    m_customHeadingColors = headingColors;
 
     m_darkMode = darkMode;
     m_customBackground = background;
@@ -161,6 +164,13 @@ void MarkdownHighlighter::rebuildFormats() {
         m_headingFormats[level - 1].merge(sized);
         m_headingMarkerFormats[level - 1] = sized;
         m_headingMarkerFormats[level - 1].setForeground(shapeMarker);
+        // In the palette's colour for its level, when the theme has one; its
+        // # then takes the same colour, quieter, instead of the accent.
+        const QColor colour(m_customHeadingColors.value(level - 1));
+        if (colour.isValid()) {
+            m_headingFormats[level - 1].setForeground(colour);
+            m_headingMarkerFormats[level - 1].setForeground(mix(background, colour, 0.6));
+        }
     }
 
     m_boldFormat = QTextCharFormat();

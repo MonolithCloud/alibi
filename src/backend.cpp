@@ -352,7 +352,7 @@ void Backend::attachDocument(QObject *textDocument) {
     m_lastDocumentText = currentDocumentText();
     m_highlighter = new MarkdownHighlighter(m_document);
     m_highlighter->setTheme(m_darkMode, m_themeBackground, m_themeForeground, m_themeAccent,
-                            m_themePanelBackground, m_themeHighlight);
+                            m_themePanelBackground, m_themeHighlight, m_themeHeadingColors);
 
     connect(m_document, &QTextDocument::contentsChange, this,
             [this](int position, int, int charsAdded) {
@@ -1249,6 +1249,10 @@ void Backend::loadOmarchyTheme() {
     QString brightForeground;
     QString lighterBackground;
     QString yellow;
+    // Alibi: the palette's colours by name, for headings; numbered stand-ins
+    // from terminal-style themes, used only where a name is missing.
+    QHash<QString, QString> named;
+    QHash<QString, QString> numbered;
     QFile file(colorsPath);
     if (file.open(QIODevice::ReadOnly | QIODevice::Text)) {
         QTextStream in(&file);
@@ -1288,6 +1292,10 @@ void Backend::loadOmarchyTheme() {
                 yellow = value;
             else if (key == QStringLiteral("color3") && yellow.isEmpty())
                 yellow = value;
+            if (key == QStringLiteral("red") || key == QStringLiteral("green"))
+                named.insert(key, value);
+            else if (key.startsWith(QStringLiteral("color")))
+                numbered.insert(key, value);
         }
     }
 
@@ -1345,10 +1353,24 @@ void Backend::loadOmarchyTheme() {
                                  : blend(page, QColor(m_themeForeground), 0.06)).name();
     // Alibi: search matches are marked in the theme's own yellow.
     m_themeHighlight = QColor(yellow).isValid() ? yellow : QString();
+    // Alibi: chapters and sections in the palette's colours, red and green
+    // as Omarchy's Obsidian theme has them; deeper headings stay in the
+    // text's colour, since a colour for every level is too much.
+    m_themeHeadingColors.clear();
+    const QList<std::pair<QString, QString>> headingKeys{
+        {QStringLiteral("red"), QStringLiteral("color1")},
+        {QStringLiteral("green"), QStringLiteral("color2")}};
+    for (const auto &[name, number] : headingKeys) {
+        const QString value = QColor(named.value(name)).isValid() ? named.value(name)
+                            : QColor(numbered.value(number)).isValid() ? numbered.value(number)
+                                                                       : QString();
+        m_themeHeadingColors << value;
+    }
 
     if (m_highlighter) {
         m_highlighter->setTheme(m_darkMode, m_themeBackground, m_themeForeground,
-                                m_themeAccent, m_themePanelBackground, m_themeHighlight);
+                                m_themeAccent, m_themePanelBackground, m_themeHighlight,
+                                m_themeHeadingColors);
     }
 
     if (m_darkMode != wasDark)

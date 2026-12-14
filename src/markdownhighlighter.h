@@ -13,7 +13,8 @@ public:
 
     void setTheme(bool darkMode, const QString &background, const QString &foreground,
                   const QString &accent, const QString &codeBackground,
-                  const QString &highlight = QString());
+                  const QString &highlight = QString(),
+                  const QStringList &headingColors = QStringList());
     // Alibi: how much larger a heading of each level (1 to 6) is than the
     // body text, so a chapter reads apart from its sections.
     static qreal headingScale(int level);
@@ -88,6 +89,7 @@ private:
     QString m_customAccent;
     QString m_customCodeBackground;
     QString m_customHighlight;
+    QStringList m_customHeadingColors;
     QTextCharFormat m_markerFormat;
     QTextCharFormat m_headingFormat;
     // Alibi: per level, 1 to 6 at 0 to 5, sized and in the theme's colours.

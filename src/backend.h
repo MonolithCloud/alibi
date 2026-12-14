@@ -64,6 +64,8 @@ public:
     QString themePanelBackground() const { return m_themePanelBackground; }
     // Alibi: the theme's yellow, for search marks; empty when it names none.
     QString themeHighlight() const { return m_themeHighlight; }
+    // Alibi: the colours of headings 1 and 2; empty where the theme has none.
+    QStringList themeHeadingColors() const { return m_themeHeadingColors; }
     QString themeSelectionForeground() const { return m_themeSelectionForeground; }
     QString editorFont() const { return m_editorFont; }
     void setEditorFont(const QString &family);
@@ -221,6 +223,7 @@ private:
     QString m_themeSelection;
     QString m_themePanelBackground;
     QString m_themeHighlight;
+    QStringList m_themeHeadingColors;
     QString m_themeSelectionForeground;
     QString m_editorFont;
     QFileSystemWatcher m_themeWatcher;
