@@ -54,11 +54,12 @@ Popup {
         filterField.forceActiveFocus();
     }
 
-    // Alibi: the page with an accent edge, as Omarchy's menus are.
+    // Alibi: the page with a faint edge, as Folio's menus are.
     background: Rectangle {
         color: picker.panelColor
-        border.color: picker.highlightColor
-        border.width: 2
+        border.color: Qt.alpha(theme.foreground, 0.16)
+        border.width: 1
+        radius: Math.min(6, theme.radius)
     }
 
     contentItem: Column {

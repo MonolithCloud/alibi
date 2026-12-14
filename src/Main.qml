@@ -19,16 +19,10 @@ ApplicationWindow {
     readonly property bool darkMode: backend.darkMode
     readonly property color pageColor: backend.themeBackground
     readonly property color textColor: backend.themeForeground
-    // Alibi: the theme's own dimmed text, lines, accent, warning and danger,
-    // so the window has no colour the theme didn't choose.
-    readonly property color mutedColor: backend.themeMuted
-    readonly property color accentColor: backend.themeAccent
-    readonly property color borderColor: backend.themeBorder
-    readonly property color warningColor: backend.themeWarning
-    readonly property color dangerColor: backend.themeDanger
-    // Everything around the page is in Omarchy's font, which `omarchy font
-    // set` picks through fontconfig's monospace; the page keeps its own.
-    readonly property string uiFont: "monospace"
+    // Alibi: quieter text takes the shade Folio, Omarchy's file manager,
+    // uses for its own, and the chrome around the page draws from Folio's
+    // Theme (the `theme` context object) with Folio's fonts and sizes.
+    readonly property color mutedColor: theme.secondaryForeground
     readonly property color selectionFill: backend.themeSelection
     readonly property color selectionTextColor: backend.themeSelectionForeground
     // The theme's shade for panels, which the search bar, font picker and
@@ -51,20 +45,27 @@ ApplicationWindow {
     // in the tests), and the sidebar that shows it on the left.
     readonly property var vaultRef: typeof vault !== "undefined" ? vault : null
     property bool sidebarOpen: true
-    readonly property int sidebarWidth: vaultRef && sidebarOpen ? scaledSize(300) : 0
+    // The chrome follows the desktop's text size, as Folio does; the page's
+    // own zoom (Ctrl+= and Ctrl+-) leaves it be.
+    function chromeSize(pixels) {
+        return Math.max(1, Math.round(pixels * theme.textScale));
+    }
+    readonly property int sidebarWidth: vaultRef && sidebarOpen ? chromeSize(320) : 0
     // The outline of the note in front, on the right.
     readonly property var outlineRef: typeof outline !== "undefined" ? outline : null
     property bool outlineOpen: true
     // It steps aside while the window is too narrow for it and a comfortable
     // page, and comes back when there is room.
-    readonly property bool outlineFits: width - sidebarWidth - scaledSize(240) >= scaledSize(640)
-    readonly property int outlineWidth: outlineRef && outlineOpen && outlineFits && !noNoteOpen ? scaledSize(240) : 0
+    readonly property bool outlineFits: width - sidebarWidth - chromeSize(250) >= scaledSize(640)
+    readonly property int outlineWidth: outlineRef && outlineOpen && outlineFits && !noNoteOpen ? chromeSize(250) : 0
     property var outlineHeadings: []
     readonly property int pageWidth: width - sidebarWidth - outlineWidth
     // The open notes as tabs, again only with a vault.
     readonly property var tabsRef: typeof tabs !== "undefined" ? tabs : null
     readonly property bool tabbed: vaultRef !== null && tabsRef !== null
-    readonly property int tabBarHeight: tabbed ? scaledSize(36) : 0
+    // The band along the top, as tall as Folio's path bar.
+    readonly property int bandHeight: chromeSize(48)
+    readonly property int tabBarHeight: tabbed ? bandHeight : 0
     readonly property bool noNoteOpen: tabbed && tabsRef.count === 0
     // Where the caret goes and how far the page is scrolled when a note is
     // opened (a reload in place, or a tab coming back to the front), or -1
@@ -829,15 +830,7 @@ ApplicationWindow {
 
     SettingsPanel {
         id: settingsPanel
-        textScale: win.textScale
-        pageColor: win.pageColor
-        textColor: win.textColor
-        mutedColor: win.mutedColor
-        accentColor: win.accentColor
-        accentTextColor: backend.themeAccentForeground
-        borderColor: win.borderColor
-        warningColor: win.warningColor
-        uiFont: win.uiFont
+        pageScale: backend.textScale
         vaultPath: win.vaultRef ? win.vaultRef.path : ""
         editorFont: backend.editorFont
         sidebarOpen: win.sidebarOpen
@@ -888,20 +881,7 @@ ApplicationWindow {
             sourceComponent: VaultSidebar {
                 vault: win.vaultRef
                 currentPath: win.vaultRef.pathFor(backend.fileUrl)
-                textScale: win.textScale
-                pageColor: win.pageColor
-                panelColor: win.panelColor
-                textColor: win.textColor
-                mutedColor: win.mutedColor
-                accentColor: backend.themeAccent
-                accentTextColor: backend.themeAccentForeground
-                selectionFill: win.selectionFill
-                selectionTextColor: win.selectionTextColor
-                borderColor: win.borderColor
-                warningColor: win.warningColor
-                dangerColor: win.dangerColor
-                uiFont: win.uiFont
-                headerHeight: win.tabbed ? win.tabBarHeight : win.scaledSize(36)
+                headerHeight: win.bandHeight
                 prepareChange: win.settleOpenNote
                 onSettingsRequested: settingsPanel.open()
                 onOpenRequested: function(path, newTab) { win.openNote(path, newTab); }
@@ -921,14 +901,6 @@ ApplicationWindow {
             visible: win.tabbed
             tabs: win.tabsRef
             modified: backend.modified
-            textScale: win.textScale
-            pageColor: win.pageColor
-            panelColor: win.panelColor
-            textColor: win.textColor
-            mutedColor: win.mutedColor
-            accentColor: win.accentColor
-            borderColor: win.borderColor
-            uiFont: win.uiFont
             onSelected: function(index) { win.showTab(index); }
             onCloseRequested: function(index) { win.closeTab(index); }
         }
@@ -942,13 +914,6 @@ ApplicationWindow {
             visible: win.outlineWidth > 0
             headings: win.outlineHeadings
             cursorPosition: editor.cursorPosition
-            textScale: win.textScale
-            pageColor: win.pageColor
-            textColor: win.textColor
-            mutedColor: win.mutedColor
-            accentColor: win.accentColor
-            borderColor: win.borderColor
-            uiFont: win.uiFont
             onHeadingChosen: function(position, textStart) { win.goToHeading(position, textStart); }
         }
 
@@ -1652,11 +1617,11 @@ ApplicationWindow {
                 objectName: "statusLabel"
                 property bool fresh: false
                 text: backend.status
-                color: backend.statusProblem ? win.warningColor : win.mutedColor
+                color: backend.statusProblem ? theme.yellow : win.mutedColor
                 opacity: backend.statusProblem || fresh ? 1 : 0
                 Behavior on opacity { NumberAnimation { duration: 400 } }
-                font.family: win.uiFont
-                font.pixelSize: win.scaledSize(12)
+                font.family: theme.fontFamily
+                font.pixelSize: win.chromeSize(12)
                 visible: text !== ""
                 elide: Text.ElideRight
                 width: Math.min(360, win.width / 3)
@@ -1708,8 +1673,8 @@ ApplicationWindow {
             text: qsTr("%n Words", "", backend.wordCount)
             visible: !win.noNoteOpen
             color: win.mutedColor
-            font.family: win.uiFont
-            font.pixelSize: win.scaledSize(12)
+            font.family: theme.fontFamily
+            font.pixelSize: win.chromeSize(12)
         }
 
         // Alibi: whether the vault is in step with the other devices. Quiet
@@ -1731,7 +1696,7 @@ ApplicationWindow {
                 height: width
                 radius: width / 2
                 color: syncStatus.syncState === "syncing" ? backend.themeAccent
-                     : syncStatus.trouble ? win.warningColor
+                     : syncStatus.trouble ? theme.yellow
                      : syncStatus.syncState === "idle" ? win.mutedColor
                      : "transparent"
                 border.width: syncStatus.syncState === "offline" ? 1 : 0
@@ -1753,9 +1718,9 @@ ApplicationWindow {
                     }
                     return "";
                 }
-                color: syncStatus.trouble ? win.warningColor : win.mutedColor
-                font.family: win.uiFont
-                font.pixelSize: win.scaledSize(12)
+                color: syncStatus.trouble ? theme.yellow : win.mutedColor
+                font.family: theme.fontFamily
+                font.pixelSize: win.chromeSize(12)
 
                 MouseArea {
                     id: syncHover
@@ -1811,8 +1776,9 @@ ApplicationWindow {
             // Alibi: the page with an accent edge, as Omarchy's menus are.
             background: Rectangle {
                 color: win.pageColor
-                border.color: win.accentColor
-                border.width: win.scaledSize(2)
+                border.color: theme.accent
+                border.width: 1
+                radius: Math.min(6, theme.radius)
             }
 
             RowLayout {

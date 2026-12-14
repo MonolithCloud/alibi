@@ -85,20 +85,6 @@ QColor blend(const QColor &from, const QColor &to, qreal amount) {
                             from.blueF() + (to.blueF() - from.blueF()) * amount);
 }
 
-// WCAG's contrast ratio, from 1 (the same) to 21 (black on white).
-qreal contrastRatio(const QColor &a, const QColor &b) {
-    const auto luminance = [](const QColor &color) {
-        const auto channel = [](qreal value) {
-            return value <= 0.03928 ? value / 12.92 : std::pow((value + 0.055) / 1.055, 2.4);
-        };
-        return 0.2126 * channel(color.redF()) + 0.7152 * channel(color.greenF())
-            + 0.0722 * channel(color.blueF());
-    };
-    const qreal first = luminance(a);
-    const qreal second = luminance(b);
-    return (qMax(first, second) + 0.05) / (qMin(first, second) + 0.05);
-}
-
 struct DecodedFile {
     QByteArray contents;
     QString text;
@@ -1269,11 +1255,6 @@ void Backend::loadOmarchyTheme() {
     QString selectionForeground;
     QString brightForeground;
     QString lighterBackground;
-    // Alibi: the rest of the palette its panels are drawn in.
-    QString darkForeground;
-    QString muted;
-    QString yellow;
-    QString red;
     QFile file(colorsPath);
     if (file.open(QIODevice::ReadOnly | QIODevice::Text)) {
         QTextStream in(&file);
@@ -1307,22 +1288,13 @@ void Backend::loadOmarchyTheme() {
                 brightForeground = value;
             else if (key == QStringLiteral("lighter_background"))
                 lighterBackground = value;
-            else if (key == QStringLiteral("dark_foreground"))
-                darkForeground = value;
-            else if (key == QStringLiteral("muted"))
-                muted = value;
-            else if (key == QStringLiteral("yellow"))
-                yellow = value;
-            else if (key == QStringLiteral("red"))
-                red = value;
         }
     }
 
     const bool wasDark = m_darkMode;
     const QStringList previousColors{m_themeBackground, m_themeForeground, m_themeAccent,
                                      m_themeSelection, m_themeSelectionForeground,
-                                     m_themePanelBackground, m_themeMuted, m_themeBorder,
-                                     m_themeWarning, m_themeDanger};
+                                     m_themePanelBackground};
 
     bool themeIsDark = m_systemDarkMode;
     if (themeMode == QStringLiteral("dark")) {
@@ -1372,22 +1344,6 @@ void Backend::loadOmarchyTheme() {
                                  ? lighter
                                  : blend(page, QColor(m_themeForeground), 0.06)).name();
 
-    // Alibi: quieter text (labels, the outline, the footer) takes the
-    // theme's dimmed foreground only while it still reads on the page, as
-    // themes use the key differently; otherwise a mix of page and text. Lines
-    // between the panels take the theme's muted shade, likewise.
-    const QColor text(m_themeForeground);
-    const QColor dimmed(darkForeground);
-    m_themeMuted = (dimmed.isValid() && contrastRatio(dimmed, page) >= 3.0
-                        ? dimmed : blend(page, text, 0.55)).name();
-    const QColor line(muted);
-    m_themeBorder = (line.isValid() && contrastRatio(line, page) >= 1.4
-                         ? line : blend(page, text, 0.2)).name();
-    m_themeWarning = m_darkMode ? QStringLiteral("#d79921") : QStringLiteral("#b57614");
-    applyColor(m_themeWarning, yellow);
-    m_themeDanger = m_darkMode ? QStringLiteral("#e06c75") : QStringLiteral("#c0392b");
-    applyColor(m_themeDanger, red);
-
     if (m_highlighter) {
         m_highlighter->setTheme(m_darkMode, m_themeBackground, m_themeForeground,
                                 m_themeAccent, m_themePanelBackground);
@@ -1397,8 +1353,7 @@ void Backend::loadOmarchyTheme() {
         emit darkModeChanged();
     const QStringList colors{m_themeBackground, m_themeForeground, m_themeAccent,
                              m_themeSelection, m_themeSelectionForeground,
-                             m_themePanelBackground, m_themeMuted, m_themeBorder,
-                             m_themeWarning, m_themeDanger};
+                             m_themePanelBackground};
     if (colors != previousColors)
         emit themeColorsChanged();
 }

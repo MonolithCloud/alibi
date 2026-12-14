@@ -13,6 +13,9 @@ endif()
 # app runs a QApplication rather than a QGuiApplication.
 find_package(Qt6 REQUIRED COMPONENTS
   Core Gui Concurrent Network Widgets PrintSupport Qml Quick QuickControls2 DBus Test GuiPrivate)
+# Folio's Theme asks fontconfig which font Omarchy's monospace is.
+find_package(PkgConfig REQUIRED)
+pkg_check_modules(FONTCONFIG REQUIRED IMPORTED_TARGET fontconfig)
 
 # Everything but main.cpp, shared by the app and the tests, so each source
 # compiles once and a new file in src/ needs no line here.
@@ -22,7 +25,7 @@ add_library(alibi_core STATIC ${alibi_sources})
 target_include_directories(alibi_core PUBLIC src)
 target_link_libraries(alibi_core PUBLIC
   Qt6::Core Qt6::Gui Qt6::Concurrent Qt6::Network Qt6::Widgets Qt6::PrintSupport
-  Qt6::Qml Qt6::Quick Qt6::QuickControls2 Qt6::DBus)
+  Qt6::Qml Qt6::Quick Qt6::QuickControls2 Qt6::DBus PkgConfig::FONTCONFIG)
 target_compile_options(alibi_core PUBLIC -Wall -Wextra)
 
 add_executable(alibi src/main.cpp src/resources.qrc)

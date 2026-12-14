@@ -2,8 +2,9 @@ import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
 
-// The open notes as tabs along the top of the page, on the page's own colour.
-// The tab in front is underlined in the accent; the rest step back.
+// The open notes as tabs along the top of the page, in the band Folio keeps
+// for its path: the note in front in bright text over an accent line, the
+// rest quieter until the pointer is on them.
 Rectangle {
     id: root
     objectName: "noteTabs"
@@ -11,37 +12,30 @@ Rectangle {
     property var tabs
     // Whether the note in front has words not yet written to its file.
     property bool modified: false
-    property real textScale: 1
-    property color pageColor: "#101010"
-    property color panelColor: "#181818"
-    property color textColor: "#eeeeee"
-    property color mutedColor: "#909191"
-    property color accentColor: "#5584aa"
-    property color borderColor: "#333333"
-    property string uiFont: "monospace"
 
     signal selected(int index)
     signal closeRequested(int index)
 
     function scaled(pixels) {
-        return Math.max(1, Math.round(pixels * root.textScale));
+        return Math.max(1, Math.round(pixels * theme.textScale));
     }
 
-    color: pageColor
+    color: theme.background
 
-    // The line under the whole strip, level with the sidebar's header line.
+    // The line under the whole band, level with the sidebar's.
     Rectangle {
         anchors.left: parent.left
         anchors.right: parent.right
         anchors.bottom: parent.bottom
         height: 1
-        color: root.borderColor
+        color: Qt.alpha(theme.foreground, 0.12)
     }
 
     ListView {
         id: strip
         objectName: "tabStrip"
         anchors.fill: parent
+        anchors.leftMargin: 8
         orientation: ListView.Horizontal
         boundsBehavior: Flickable.StopAtBounds
         clip: true
@@ -51,7 +45,7 @@ Rectangle {
         // The tab in front is always in view, however many are open.
         onCurrentIndexChanged: if (currentIndex >= 0) positionViewAtIndex(currentIndex, ListView.Contain)
 
-        delegate: Rectangle {
+        delegate: Item {
             id: tab
             required property int index
             required property string title
@@ -59,20 +53,9 @@ Rectangle {
             readonly property bool front: ListView.isCurrentItem
             readonly property bool hovered: hover.hovered
 
-            width: Math.min(root.scaled(220), Math.max(root.scaled(110),
-                            titleLabel.implicitWidth + root.scaled(48)))
+            width: Math.min(root.scaled(240), Math.max(root.scaled(120),
+                            titleLabel.implicitWidth + root.scaled(56)))
             height: ListView.view.height
-            color: "transparent"
-
-            // The tab in front, underlined in the accent over the strip's line.
-            Rectangle {
-                anchors.left: parent.left
-                anchors.right: parent.right
-                anchors.bottom: parent.bottom
-                height: root.scaled(2)
-                visible: tab.front
-                color: root.accentColor
-            }
 
             HoverHandler { id: hover }
 
@@ -91,54 +74,65 @@ Rectangle {
 
             RowLayout {
                 anchors.fill: parent
-                anchors.leftMargin: root.scaled(14)
-                anchors.rightMargin: root.scaled(8)
-                spacing: root.scaled(6)
+                anchors.leftMargin: 18
+                anchors.rightMargin: 10
+                spacing: 8
 
-                Label {
+                UiText {
                     id: titleLabel
                     Layout.fillWidth: true
                     text: tab.title
-                    color: tab.front || tab.hovered ? root.textColor : root.mutedColor
-                    font.family: root.uiFont
-                    font.pixelSize: root.scaled(13)
-                    font.bold: tab.front
+                    size: 14
+                    color: tab.front ? theme.brightForeground
+                         : tab.hovered ? theme.foreground
+                         : theme.secondaryForeground
                     elide: Text.ElideRight
                 }
 
                 // The close cross, which in front shows a dot instead while
                 // there are unsaved words, unless the pointer is on it.
-                Label {
+                Item {
                     objectName: "closeTab"
+                    readonly property bool dot: tab.front && root.modified && !closeHover.containsMouse
                     Layout.preferredWidth: root.scaled(16)
-                    horizontalAlignment: Text.AlignHCenter
-                    text: tab.front && root.modified && !closeHover.hovered ? "●" : "\u{F0156}"
-                    visible: tab.front || tab.hovered
-                    color: closeHover.hovered ? root.accentColor
-                         : tab.front && root.modified ? root.accentColor
-                         : root.mutedColor
-                    font.family: root.uiFont
-                    font.pixelSize: root.scaled(tab.front && root.modified && !closeHover.hovered ? 9 : 14)
+                    Layout.preferredHeight: root.scaled(16)
+                    visible: tab.front || tab.hovered || dot
 
+                    Rectangle {
+                        anchors.centerIn: parent
+                        visible: parent.dot
+                        width: root.scaled(7)
+                        height: width
+                        radius: width / 2
+                        color: theme.accent
+                    }
+                    Glyph {
+                        anchors.centerIn: parent
+                        visible: !parent.dot
+                        name: "close"
+                        size: 12
+                        color: closeHover.containsMouse ? theme.foreground : theme.secondaryForeground
+                    }
                     MouseArea {
                         id: closeHover
-                        readonly property bool hovered: containsMouse
                         anchors.fill: parent
-                        anchors.margins: -root.scaled(4)
+                        anchors.margins: -root.scaled(5)
                         hoverEnabled: true
                         onClicked: root.closeRequested(tab.index)
                     }
                 }
             }
 
-            // A thin divider between neighbouring tabs that aren't in front.
+            // The tab in front, underlined in the accent over the band's line.
             Rectangle {
+                anchors.left: parent.left
                 anchors.right: parent.right
-                anchors.verticalCenter: parent.verticalCenter
-                width: 1
-                height: parent.height * 0.5
-                visible: !tab.front && tab.index + 1 !== strip.currentIndex
-                color: root.borderColor
+                anchors.bottom: parent.bottom
+                anchors.leftMargin: 8
+                anchors.rightMargin: 8
+                height: 2
+                visible: tab.front
+                color: theme.accent
             }
         }
     }

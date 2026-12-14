@@ -48,12 +48,12 @@ Dialog {
         color: Qt.rgba(root.pageColor.r, root.pageColor.g, root.pageColor.b, 0.8)
     }
 
-    // Alibi: the theme's page with an accent edge, as Omarchy's menus are.
+    // Alibi: the theme's page with an accent edge, as Folio's dialogs are.
     background: Rectangle {
         color: root.pageColor
         border.color: root.activeButtonColor
-        border.width: 2
-        radius: 0
+        border.width: 1
+        radius: Math.min(6, theme.radius)
     }
 
     contentItem: Column {

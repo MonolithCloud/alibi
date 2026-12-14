@@ -35,11 +35,6 @@ class Backend : public QObject {
     Q_PROPERTY(QString themeSelection READ themeSelection NOTIFY themeColorsChanged)
     Q_PROPERTY(QString themeSelectionForeground READ themeSelectionForeground NOTIFY themeColorsChanged)
     Q_PROPERTY(QString themePanelBackground READ themePanelBackground NOTIFY themeColorsChanged)
-    // Alibi: dimmed text, the lines between panels, and warning and danger.
-    Q_PROPERTY(QString themeMuted READ themeMuted NOTIFY themeColorsChanged)
-    Q_PROPERTY(QString themeBorder READ themeBorder NOTIFY themeColorsChanged)
-    Q_PROPERTY(QString themeWarning READ themeWarning NOTIFY themeColorsChanged)
-    Q_PROPERTY(QString themeDanger READ themeDanger NOTIFY themeColorsChanged)
     Q_PROPERTY(QString editorFont READ editorFont WRITE setEditorFont NOTIFY editorFontChanged)
     Q_PROPERTY(QStringList availableFonts READ availableFonts CONSTANT)
 
@@ -68,10 +63,6 @@ public:
     QString themeSelection() const { return m_themeSelection; }
     QString themePanelBackground() const { return m_themePanelBackground; }
     QString themeSelectionForeground() const { return m_themeSelectionForeground; }
-    QString themeMuted() const { return m_themeMuted; }
-    QString themeBorder() const { return m_themeBorder; }
-    QString themeWarning() const { return m_themeWarning; }
-    QString themeDanger() const { return m_themeDanger; }
     QString editorFont() const { return m_editorFont; }
     void setEditorFont(const QString &family);
     QStringList availableFonts() const;
@@ -230,10 +221,6 @@ private:
     QString m_themeSelection;
     QString m_themePanelBackground;
     QString m_themeSelectionForeground;
-    QString m_themeMuted;
-    QString m_themeBorder;
-    QString m_themeWarning;
-    QString m_themeDanger;
     QString m_editorFont;
     QFileSystemWatcher m_themeWatcher;
     QTimer m_themeReloadTimer;

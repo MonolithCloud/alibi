@@ -18,6 +18,7 @@
 #include <QtTest>
 
 #include "backend.h"
+#include "theme.h"
 #include "syncprovider.h"
 #include "tablist.h"
 #include "outline.h"
@@ -412,6 +413,10 @@ private slots:
                 warnings << error.toString();
         });
         engine.rootContext()->setContextProperty(QStringLiteral("backend"), &backend);
+        // Folio's Theme, on its fallback palette: no Omarchy theme, no Hyprland.
+        Theme folioTheme(QStringLiteral("/nonexistent/theme"), nullptr, QStringLiteral("/bin/false"),
+                    QStringLiteral("/nonexistent/socket"));
+        engine.rootContext()->setContextProperty(QStringLiteral("theme"), &folioTheme);
         engine.rootContext()->setContextProperty(QStringLiteral("vault"), &vault);
         QQmlComponent component(&engine, QUrl::fromLocalFile(QFINDTESTDATA("../src/Main.qml")));
         QVERIFY2(component.isReady(), qPrintable(component.errorString()));
@@ -557,6 +562,10 @@ private slots:
                 warnings << error.toString();
         });
         engine.rootContext()->setContextProperty(QStringLiteral("backend"), &backend);
+        // Folio's Theme, on its fallback palette: no Omarchy theme, no Hyprland.
+        Theme folioTheme(QStringLiteral("/nonexistent/theme"), nullptr, QStringLiteral("/bin/false"),
+                    QStringLiteral("/nonexistent/socket"));
+        engine.rootContext()->setContextProperty(QStringLiteral("theme"), &folioTheme);
         engine.rootContext()->setContextProperty(QStringLiteral("vault"), &vault);
         engine.rootContext()->setContextProperty(QStringLiteral("tabs"), &tabs);
         Outline outline;
@@ -643,6 +652,10 @@ private slots:
                 warnings << error.toString();
         });
         engine.rootContext()->setContextProperty(QStringLiteral("backend"), &backend);
+        // Folio's Theme, on its fallback palette: no Omarchy theme, no Hyprland.
+        Theme folioTheme(QStringLiteral("/nonexistent/theme"), nullptr, QStringLiteral("/bin/false"),
+                    QStringLiteral("/nonexistent/socket"));
+        engine.rootContext()->setContextProperty(QStringLiteral("theme"), &folioTheme);
         QQmlComponent component(&engine, QUrl::fromLocalFile(QFINDTESTDATA("../src/Main.qml")));
         QVERIFY2(component.isReady(), qPrintable(component.errorString()));
         QScopedPointer<QObject> object(component.create());

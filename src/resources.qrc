@@ -11,10 +11,15 @@
         <file alias="EditorMutations.js">EditorMutations.js</file>
         <file alias="AlibiEditing.js">AlibiEditing.js</file>
         <file alias="VaultSidebar.qml">VaultSidebar.qml</file>
-        <file alias="VaultIconButton.qml">VaultIconButton.qml</file>
+        <file alias="IconButton.qml">IconButton.qml</file>
         <file alias="NoteTabs.qml">NoteTabs.qml</file>
         <file alias="OutlinePanel.qml">OutlinePanel.qml</file>
         <file alias="SettingsPanel.qml">SettingsPanel.qml</file>
+        <file alias="Glyph.qml">Glyph.qml</file>
+        <file alias="PlainButton.qml">PlainButton.qml</file>
+        <file alias="UiText.qml">UiText.qml</file>
+        <file alias="UiToolTip.qml">UiToolTip.qml</file>
+        <file alias="UiCheckBox.qml">UiCheckBox.qml</file>
         <file alias="fonts/IBMPlexMono-Regular.ttf">../fonts/IBMPlexMono-Regular.ttf</file>
         <file alias="fonts/IBMPlexMono-Italic.ttf">../fonts/IBMPlexMono-Italic.ttf</file>
         <file alias="fonts/IBMPlexMono-Bold.ttf">../fonts/IBMPlexMono-Bold.ttf</file>

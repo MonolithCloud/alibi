@@ -19,6 +19,7 @@
 #include "cli.h"
 #include "portalfilepicker.h"
 #include "systemtheme.h"
+#include "theme.h"
 #include "translator.h"
 #include "syncprovider.h"
 #include "vault.h"
@@ -56,36 +57,18 @@ int main(int argc, char *argv[]) {
     QObject::connect(&systemTheme, &SystemTheme::darkModeChanged, &backend,
                      &Backend::setDarkMode);
 
-    // Carry the text scale into the default font, so the chrome that inherits
-    // it (dialog titles, buttons) grows along with the writing area.
-    const QFont interfaceFont(QStringLiteral("IBM Plex Mono"));
-    const qreal basePointSize = interfaceFont.pointSizeF() > 0
-        ? interfaceFont.pointSizeF()
-        : app.font().pointSizeF();
-    const int basePixelSize = interfaceFont.pixelSize() > 0
-        ? interfaceFont.pixelSize()
-        : app.font().pixelSize();
-    const auto applyInterfaceFont = [&app, interfaceFont, basePointSize, basePixelSize](qreal textScale) {
-        QFont scaled = interfaceFont;
-        if (basePointSize > 0)
-            scaled.setPointSizeF(basePointSize * textScale);
-        else if (basePixelSize > 0)
-            scaled.setPixelSize(qMax(1, qRound(basePixelSize * textScale)));
-        else
-            scaled.setPointSizeF(10.0 * textScale);
-        app.setFont(scaled);
-    };
-
     // The desktop sets the baseline; the backend folds the user's own text
-    // size into it and reports the total.
+    // size into it and reports the total, for the page.
     backend.setDesktopTextScale(systemTheme.textScale());
-    applyInterfaceFont(backend.textScale());
     QObject::connect(&systemTheme, &SystemTheme::textScaleChanged, &backend,
                      &Backend::setDesktopTextScale);
-    QObject::connect(&backend, &Backend::textScaleChanged, &app,
-                     [&backend, applyInterfaceFont]() {
-        applyInterfaceFont(backend.textScale());
-    });
+
+    // Alibi: the chrome around the page is drawn as Folio, Omarchy's file
+    // manager, draws its own: its Theme gives the palette, Hyprland's
+    // rounding, and the Omarchy font at the desktop's text size, which it also
+    // makes the application's font (dialogs, menus), followed live.
+    Theme theme;
+    theme.followSystemFont();
 
     QQmlApplicationEngine engine;
     QObject::connect(&engine, &QQmlApplicationEngine::warnings, &app,
@@ -97,6 +80,7 @@ int main(int argc, char *argv[]) {
     QObject::connect(&translator, &Translator::changed, &backend, &Backend::retranslate);
     engine.rootContext()->setContextProperty(QStringLiteral("translator"), &translator);
     engine.rootContext()->setContextProperty(QStringLiteral("backend"), &backend);
+    engine.rootContext()->setContextProperty(QStringLiteral("theme"), &theme);
     engine.rootContext()->setContextProperty(QStringLiteral("filePicker"), &filePicker);
 
     // Alibi: the vault every note lives in, kept in sync by Syncthing. The
