@@ -353,7 +353,6 @@ void Backend::attachDocument(QObject *textDocument) {
     m_highlighter = new MarkdownHighlighter(m_document);
     m_highlighter->setTheme(m_darkMode, m_themeBackground, m_themeForeground, m_themeAccent,
                             m_themePanelBackground, m_themeHighlight);
-    m_highlighter->setCaret(m_caretPosition);
 
     connect(m_document, &QTextDocument::contentsChange, this,
             [this](int position, int, int charsAdded) {
@@ -638,12 +637,6 @@ bool Backend::editorTextChanged() {
     }
 
     return true;
-}
-
-void Backend::setCaretPosition(int position) {
-    m_caretPosition = position;
-    if (m_highlighter)
-        m_highlighter->setCaret(position);
 }
 
 // The emphasis span of the marker's kind that the caret sits in or against,

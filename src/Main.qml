@@ -1344,7 +1344,6 @@ ApplicationWindow {
                     color: win.textColor
                 }
                 onCursorRectangleChanged: editorFlick.ensureCursorVisible()
-                onCursorPositionChanged: backend.setCaretPosition(cursorPosition)
                 onFontChanged: backend.documentFontChanged()
 
                 // The document's own characters, where `text` turns non-breaking
@@ -1707,7 +1706,7 @@ ApplicationWindow {
                          position <= caret && position < length; ++position) {
                         var box = positionToRectangle(position);
                         var next = positionToRectangle(position + 1);
-                        // A hidden marker has no width; only a line's last
+                        // Only a line's last
                         // character needs an estimate.
                         var edge = next.y === box.y
                             ? next.x : box.x + writerFontMetrics.averageCharacterWidth;

@@ -44,8 +44,8 @@ void MarkdownHighlighter::setTheme(bool darkMode, const QString &background,
     rehighlightAll();
 }
 
-// The hidden marker spacing is measured from the document's default font, so
-// it has to be remeasured whenever the editor switches typeface.
+// Heading sizes are measured from the document's default font, so they have
+// to be remeasured whenever the editor switches typeface or size.
 void MarkdownHighlighter::refreshFont() {
     rebuildFormats();
     rehighlightAll();
@@ -111,67 +111,6 @@ void MarkdownHighlighter::rehighlightAll() {
         layout->documentSize();
 }
 
-void MarkdownHighlighter::setCaret(int position) {
-    if (!document())
-        return;
-
-    const int clamped = qBound(0, position, document()->characterCount() - 1);
-    if (!m_caret.isNull() && m_caret.position() == clamped)
-        return;
-
-    const bool hadCaret = !m_caret.isNull();
-    const QTextBlock left = hadCaret ? m_caret.block() : QTextBlock();
-    const int oldOffset = hadCaret ? m_caret.positionInBlock() : -1;
-    if (!hadCaret) {
-        m_caret = QTextCursor(document());
-        // Loading a file inserts at the caret, which must not drag it along
-        // to the end; the editor reports where it really went.
-        m_caret.setKeepPositionOnInsert(true);
-    }
-    m_caret.setPosition(clamped);
-
-    const auto touchesMarkup = [](const QTextBlock &block, int offset) {
-        if (!block.isValid() || offset < 0 || block.userState() >= InsideFence
-                || block.previous().userState() >= InsideFence)
-            return false;
-        const QString text = block.text();
-        if (!hasInlineDelimiters(text))
-            return false;
-        const QList<InlineMarkup> markup = inlineMarkup(text);
-        return std::any_of(markup.cbegin(), markup.cend(), [offset](const InlineMarkup &item) {
-            return offset >= item.markers[0].start
-                && offset <= item.markers[1].start + item.markers[1].length;
-        });
-    };
-
-    // Only the lines the caret left and entered can show different markers,
-    // and only when the caret enters, leaves, or crosses an inline markup span.
-    const QTextBlock entered = m_caret.block();
-    const int newOffset = m_caret.positionInBlock();
-    if (left != entered) {
-        if (touchesMarkup(left, oldOffset))
-            rehighlightBlock(left);
-        if (touchesMarkup(entered, newOffset))
-            rehighlightBlock(entered);
-        return;
-    }
-
-    if (!entered.isValid() || entered.userState() >= InsideFence
-            || entered.previous().userState() >= InsideFence)
-        return;
-    const QString text = entered.text();
-    if (!hasInlineDelimiters(text))
-        return;
-    const QList<InlineMarkup> markup = inlineMarkup(text);
-    const bool visibilityChanged = std::any_of(markup.cbegin(), markup.cend(), [&](const InlineMarkup &item) {
-        const int start = item.markers[0].start;
-        const int end = item.markers[1].start + item.markers[1].length;
-        return (oldOffset >= start && oldOffset <= end) != (newOffset >= start && newOffset <= end);
-    });
-    if (visibilityChanged)
-        rehighlightBlock(entered);
-}
-
 qreal MarkdownHighlighter::headingScale(int level) {
     static const qreal scales[] = {1.5, 1.3, 1.15, 1.0, 1.0, 1.0};
     return scales[qBound(1, level, 6) - 1];
@@ -201,21 +140,6 @@ void MarkdownHighlighter::rebuildFormats() {
 
     m_markerFormat = QTextCharFormat();
     m_markerFormat.setForeground(marker);
-
-    // A sub-pixel font size combined with a stretch factor used to make these
-    // markers occupy (close to) zero space, but that combination deadlocks Qt's
-    // font metrics engine on some platforms. Instead, use a normal font size and
-    // cancel out its advance width with negative absolute letter-spacing.
-    m_hiddenMarkerFormat = QTextCharFormat();
-    m_hiddenMarkerFormat.setForeground(background);
-    m_hiddenMarkerFormat.setFontPointSize(1.0);
-
-    QFont hiddenFont = document() ? document()->defaultFont() : QFont();
-    hiddenFont.setPointSizeF(1.0);
-    const qreal charWidth = QFontMetricsF(hiddenFont).horizontalAdvance(QLatin1Char('['));
-
-    m_hiddenMarkerFormat.setFontLetterSpacingType(QFont::AbsoluteSpacing);
-    m_hiddenMarkerFormat.setFontLetterSpacing(-charWidth);
 
     m_headingFormat = QTextCharFormat();
     m_headingFormat.setForeground(text);
@@ -471,8 +395,6 @@ void MarkdownHighlighter::highlightSearch(const QString &text) {
             : m_searchFormat.background();
         for (int i = from; i < from + length; ++i) {
             QTextCharFormat format = this->format(i);
-            if (format == m_hiddenMarkerFormat)
-                continue;
             format.setBackground(background);
             setFormat(i, 1, format);
         }
@@ -588,17 +510,11 @@ void MarkdownHighlighter::highlightInline(const QString &text) {
         }
     }
 
-    // Last, so no enclosing style shows a marker that should be hidden.
-    const int caret = !m_caret.isNull() && m_caret.block() == currentBlock()
-        ? m_caret.positionInBlock() : -1;
+    // Alibi: the markers always show, receding as a heading's # and a list's
+    // - do, rather than hiding while the caret is away: what is on the page
+    // is what is in the file. Last, so no enclosing style colours them.
     for (const InlineMarkup &item : markup) {
-        const bool atCaret = caret >= item.markers[0].start
-            && caret <= item.markers[1].start + item.markers[1].length;
         for (const Span &marker : item.markers) {
-            if (!atCaret) {
-                setFormat(marker.start, marker.length, m_hiddenMarkerFormat);
-                continue;
-            }
             for (int i = marker.start; i < marker.start + marker.length; ++i)
                 mergeFormat(i, m_markerFormat);
         }

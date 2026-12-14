@@ -921,12 +921,10 @@ private slots:
             return formats;
         };
 
-        // Starting a match on a hidden marker must not make the matched word
-        // inherit the 1pt hidden-marker format.
+        // A match over markers and words marks both, and the words stay bold.
         const auto boldFormats = formatsWithSearch(QStringLiteral("**bold**"), QStringLiteral("**bold**"));
-        QCOMPARE(boldFormats.at(0).fontPointSize(), 1.0);
+        QVERIFY(boldFormats.at(0).hasProperty(QTextFormat::BackgroundBrush));
         QCOMPARE(boldFormats.at(2).fontWeight(), int(QFont::Bold));
-        QVERIFY(boldFormats.at(2).fontPointSize() != 1.0);
         QVERIFY(boldFormats.at(2).hasProperty(QTextFormat::BackgroundBrush));
 
         // Crossing a heading marker boundary keeps the heading bold.
@@ -935,10 +933,9 @@ private slots:
         QCOMPARE(headingFormats.at(2).fontWeight(), int(QFont::Bold));
         QVERIFY(headingFormats.at(2).hasProperty(QTextFormat::BackgroundBrush));
 
-        // Crossing from plain text into italic keeps the italic style and
-        // leaves the hidden marker hidden.
+        // Crossing from plain text into italic keeps the italic style.
         const auto mixedFormats = formatsWithSearch(QStringLiteral("a *it*"), QStringLiteral("a *it"));
-        QCOMPARE(mixedFormats.at(2).fontPointSize(), 1.0);
+        QVERIFY(mixedFormats.at(2).hasProperty(QTextFormat::BackgroundBrush));
         QVERIFY(mixedFormats.at(3).fontItalic());
         QVERIFY(mixedFormats.at(3).hasProperty(QTextFormat::BackgroundBrush));
     }
@@ -947,7 +944,6 @@ private slots:
         QTextDocument document;
         MarkdownHighlighter highlighter(&document);
         highlighter.setDocument(nullptr);
-        highlighter.setCaret(5);
         highlighter.setSearch(QStringLiteral("test"), 0);
     }
 
@@ -1709,7 +1705,7 @@ private slots:
             QVERIFY(!code.fontUnderline());
         }
         for (const auto &marker : markup.constFirst().markers)
-            QCOMPARE(formatAt(marker.start).fontPointSize(), 1.0);
+            QCOMPARE(formatAt(marker.start).foreground().color().name(), QStringLiteral("#646464"));
     }
 
     void leavesFencedCodeLiteral() {
@@ -1781,7 +1777,7 @@ private slots:
         QVERIFY(!MarkdownHighlighter::closesFence(QStringLiteral("``` text"), 3));
     }
 
-    void hidesNoMarkersInsideCode() {
+    void stylesNoMarkupInsideCode() {
         Backend backend;
         QQmlEngine engine;
         QQmlComponent component(&engine);
@@ -1803,17 +1799,18 @@ private slots:
                                                    "```\n"
                                                    "_unterminated_"));
         highlighter->rehighlight();
-        const auto hiddenIn = [&](int blockNumber) {
-            int hidden = 0;
+        // Characters set in italic, as "*prose*" is and code never is.
+        const auto italicIn = [&](int blockNumber) {
+            int italic = 0;
             for (const auto &range : document.findBlockByNumber(blockNumber).layout()->formats()) {
-                if (range.format.fontPointSize() == 1.0)
-                    hidden += range.length;
+                if (range.format.fontItalic())
+                    italic += range.length;
             }
-            return hidden;
+            return italic;
         };
         for (int blockNumber : {0, 1, 2, 4, 5, 6})
-            QCOMPARE(hiddenIn(blockNumber), 0);
-        QCOMPARE(hiddenIn(3), 2);
+            QCOMPARE(italicIn(blockNumber), 0);
+        QCOMPARE(italicIn(3), 5);
 
         // Removing a fence rehighlights the following blocks as prose.
         QTextCursor cursor(&document);
@@ -1821,63 +1818,24 @@ private slots:
         cursor.movePosition(QTextCursor::EndOfBlock, QTextCursor::KeepAnchor);
         cursor.removeSelectedText();
         QTRY_COMPARE(document.findBlockByNumber(6).userState(), int(MarkdownHighlighter::Prose));
-        QCOMPARE(hiddenIn(6), 2);
+        QCOMPARE(italicIn(6), 12);
     }
 
-    void showsMarkersAroundTheCaret() {
-        const QString text = QStringLiteral("a **b** c");
-        // Away from the bold, its markers stay hidden.
-        for (int caret : {0, 1, 8, 9}) {
-            const auto formats = highlightedFormats(text, caret);
-            for (int i : {2, 3, 5, 6})
-                QCOMPARE(formats.at(i).fontPointSize(), 1.0);
-        }
-        // In it or against either end, they show, still in the marker colour.
-        for (int caret : {2, 3, 4, 5, 7}) {
-            const auto formats = highlightedFormats(text, caret);
-            for (int i : {2, 3, 5, 6}) {
-                QVERIFY(formats.at(i).fontPointSize() != 1.0);
-                // The page's text mixed 38% into its background: #101010 into #eeeeee.
-                QCOMPARE(formats.at(i).foreground().color().name(), QStringLiteral("#646464"));
-            }
-            QCOMPARE(formats.at(4).fontWeight(), int(QFont::Bold));
-        }
-
-        // Everything the caret sits in shows, and nothing beside it.
-        const QString nested = QStringLiteral("*a __b__ c* _d_");
-        const auto formats = highlightedFormats(nested, 5);
-        for (int i : {0, 3, 4, 6, 7, 10})
+    void showsMarkersWhereverTheCaretIs() {
+        // Bold's markers show, in the marker colour, around a bold word that
+        // stays bold, however far the caret is.
+        const auto formats = highlightedFormats(QStringLiteral("a **b** c"));
+        for (int i : {2, 3, 5, 6}) {
             QVERIFY(formats.at(i).fontPointSize() != 1.0);
-        for (int i : {12, 14})
-            QCOMPARE(formats.at(i).fontPointSize(), 1.0);
+            // The page's text mixed 38% into its background: #101010 into #eeeeee.
+            QCOMPARE(formats.at(i).foreground().color().name(), QStringLiteral("#646464"));
+        }
+        QCOMPARE(formats.at(4).fontWeight(), int(QFont::Bold));
 
-        // Moving to another line hides them again there.
-        QTextDocument document;
-        document.setPlainText(QStringLiteral("**a**\nb"));
-        MarkdownHighlighter highlighter(&document);
-        highlighter.setCaret(1);
-        QVERIFY(document.firstBlock().layout()->formats().constFirst().format.fontPointSize() != 1.0);
-        highlighter.setCaret(7);
-        QCOMPARE(document.firstBlock().layout()->formats().constFirst().format.fontPointSize(), 1.0);
-
-        // Moving across two spans on the same line toggles each span's markers.
-        QTextDocument multi;
-        multi.setPlainText(QStringLiteral("**a** **b**"));
-        MarkdownHighlighter multiHighlighter(&multi);
-        multiHighlighter.rehighlight();
-        const auto pointSizeAt = [&multi](int index) {
-            for (const auto &range : multi.firstBlock().layout()->formats()) {
-                if (index >= range.start && index < range.start + range.length)
-                    return range.format.fontPointSize();
-            }
-            return qreal(-1);
-        };
-        multiHighlighter.setCaret(2);
-        QVERIFY(pointSizeAt(0) != 1.0);
-        QCOMPARE(pointSizeAt(6), 1.0);
-        multiHighlighter.setCaret(8);
-        QCOMPARE(pointSizeAt(0), 1.0);
-        QVERIFY(pointSizeAt(6) != 1.0);
+        // Nested markup shows all of its markers too.
+        const auto nested = highlightedFormats(QStringLiteral("*a __b__ c* _d_"));
+        for (int i : {0, 3, 4, 6, 7, 10, 12, 14})
+            QCOMPARE(nested.at(i).foreground().color().name(), QStringLiteral("#646464"));
     }
 
     void takesTheCodePanelFromTheTheme() {
@@ -1956,22 +1914,22 @@ private slots:
         QVERIFY(formats.at(5).fontItalic());
         QCOMPARE(formats.at(5).fontWeight(), int(QFont::Bold));
         for (int i : {2, 3, 4, 9, 10, 11})
-            QCOMPARE(formats.at(i).fontPointSize(), 1.0);
+            QVERIFY(formats.at(i).fontPointSize() != 1.0);
     }
 
-    // Markers nested inside other markup stay hidden, as the caret skips them.
-    void hidesMarkersInsideNestedMarkup() {
+    // Markers nested inside other markup show as well as the outer ones.
+    void showsMarkersInsideNestedMarkup() {
         const QString linked = QStringLiteral("[**a**](u)");
         const auto linkFormats = highlightedFormats(linked);
         for (int i : {0, 1, 2, 4, 5, 6})
-            QCOMPARE(linkFormats.at(i).fontPointSize(), 1.0);
+            QCOMPARE(linkFormats.at(i).foreground().color().name(), QStringLiteral("#646464"));
         QCOMPARE(linkFormats.at(3).fontWeight(), int(QFont::Bold));
         QVERIFY(linkFormats.at(3).fontUnderline());
 
         const QString nested = QStringLiteral("*a __b__ c*");
         const auto nestedFormats = highlightedFormats(nested);
         for (int i : {0, 3, 4, 6, 7, 10})
-            QCOMPARE(nestedFormats.at(i).fontPointSize(), 1.0);
+            QCOMPARE(nestedFormats.at(i).foreground().color().name(), QStringLiteral("#646464"));
         QVERIFY(nestedFormats.at(5).fontItalic());
         QCOMPARE(nestedFormats.at(5).fontWeight(), int(QFont::Bold));
     }
@@ -4771,14 +4729,12 @@ private slots:
 
 private:
     // The character formats the highlighter gives a single line of text.
-    static QList<QTextCharFormat> highlightedFormats(const QString &text, int caret = -1) {
+    static QList<QTextCharFormat> highlightedFormats(const QString &text) {
         QTextDocument document;
         document.setPlainText(text);
         MarkdownHighlighter highlighter(&document);
         highlighter.setTheme(true, "#101010", "#eeeeee", "#5584aa", "#23372b");
         highlighter.rehighlight();
-        if (caret >= 0)
-            highlighter.setCaret(caret);
         QList<QTextCharFormat> formats(text.length());
         for (const auto &range : document.firstBlock().layout()->formats()) {
             for (int i = range.start; i < range.start + range.length; ++i)

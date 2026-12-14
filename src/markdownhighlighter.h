@@ -19,7 +19,6 @@ public:
     static qreal headingScale(int level);
     void setSearch(const QString &query, int currentMatchStart);
     void clearCurrentMatch();
-    void setCaret(int position);
     void refreshFont();
 
     struct Span {
@@ -90,7 +89,6 @@ private:
     QString m_customCodeBackground;
     QString m_customHighlight;
     QTextCharFormat m_markerFormat;
-    QTextCharFormat m_hiddenMarkerFormat;
     QTextCharFormat m_headingFormat;
     // Alibi: per level, 1 to 6 at 0 to 5, sized and in the theme's colours.
     QTextCharFormat m_headingFormats[6];
@@ -113,9 +111,6 @@ private:
     // Moves with edits, so it still finds the block the current match was
     // painted in after text above it changes.
     QTextCursor m_currentMatch;
-    // The markers of whatever markup the caret is in or against are shown,
-    // so they can be seen and edited.
-    QTextCursor m_caret;
     QTextCharFormat m_searchFormat;
     QTextCharFormat m_currentSearchFormat;
 };
