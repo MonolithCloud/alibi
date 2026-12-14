@@ -50,15 +50,23 @@ ApplicationWindow {
     function chromeSize(pixels) {
         return Math.max(1, Math.round(pixels * theme.textScale));
     }
-    readonly property int sidebarWidth: vaultRef && sidebarOpen ? chromeSize(320) : 0
+    // How wide the two panels are, as the writer dragged their edges; a
+    // double click on an edge puts it back.
+    readonly property int sidebarDefault: chromeSize(320)
+    readonly property int outlineDefault: chromeSize(250)
+    property int sidebarChosen: 0
+    property int outlineChosen: 0
+    readonly property int sidebarSize: Math.max(chromeSize(200), Math.min(chromeSize(600), sidebarChosen || sidebarDefault))
+    readonly property int outlineSize: Math.max(chromeSize(180), Math.min(chromeSize(500), outlineChosen || outlineDefault))
+    readonly property int sidebarWidth: vaultRef && sidebarOpen ? sidebarSize : 0
     // The outline of the note in front, on the right.
     readonly property var outlineRef: typeof outline !== "undefined" ? outline : null
     property bool outlineOpen: true
     // It steps aside while the window is too narrow for it and a comfortable
     // page, and comes back when there is room.
-    readonly property bool outlineFits: width - sidebarWidth - chromeSize(250) >= scaledSize(560)
+    readonly property bool outlineFits: width - sidebarWidth - outlineSize >= scaledSize(560)
     readonly property bool outlineAvailable: outlineRef !== null && !noNoteOpen
-    readonly property int outlineWidth: outlineAvailable && outlineOpen && outlineFits ? chromeSize(250) : 0
+    readonly property int outlineWidth: outlineAvailable && outlineOpen && outlineFits ? outlineSize : 0
     // Where it doesn't fit, it slides over the page instead when asked for
     // (its button, Ctrl+Shift+O), and goes again once a heading is picked,
     // on Escape, or on a click on the page.
@@ -66,6 +74,49 @@ ApplicationWindow {
     readonly property bool outlineDrawer: outlineAvailable && !outlineFits && outlineDrawerOpen
     readonly property bool outlineShown: outlineWidth > 0 || outlineDrawer
     onOutlineFitsChanged: outlineDrawerOpen = false
+
+    readonly property bool mirrored: Qt.application.layoutDirection === Qt.RightToLeft
+
+    // A panel's edge, to drag: a line in the accent while the pointer is on
+    // it, and a double click to go back to the panel's own width.
+    component PanelEdge: MouseArea {
+        id: edge
+        signal moved(real delta)
+        signal reset()
+        property real lastX: 0
+        // Where in the edge the panel's border is: the edge reaches over
+        // whichever side has no scroll bar along it.
+        property real border: width / 2
+        anchors.top: parent.top
+        anchors.bottom: parent.bottom
+        width: 8
+        z: 25
+        hoverEnabled: true
+        cursorShape: Qt.SplitHCursor
+        preventStealing: true
+        // In window coordinates, which stay put while the edge moves.
+        onPressed: function(mouse) { lastX = mapToItem(null, mouse.x, 0).x; }
+        onPositionChanged: function(mouse) {
+            if (!pressed)
+                return;
+            var x = mapToItem(null, mouse.x, 0).x;
+            edge.moved(x - lastX);
+            lastX = x;
+        }
+        onReleased: win.rememberWidths()
+        onDoubleClicked: {
+            edge.reset();
+            win.rememberWidths();
+        }
+        Rectangle {
+            x: edge.border - 1
+            anchors.top: parent.top
+            anchors.bottom: parent.bottom
+            width: 2
+            color: theme.accent
+            visible: edge.containsMouse || edge.pressed
+        }
+    }
 
     function toggleOutline() {
         if (outlineFits)
@@ -753,11 +804,20 @@ ApplicationWindow {
             Component.onCompleted: {
                 win.sidebarOpen = flag("sidebarOpen");
                 win.outlineOpen = flag("outlineOpen");
+                win.sidebarChosen = Number(value("sidebarWidth", 0)) || 0;
+                win.outlineChosen = Number(value("outlineWidth", 0)) || 0;
             }
         }
     }
     onSidebarOpenChanged: if (layoutSettings.item) (layoutSettings.item as Settings).setValue("sidebarOpen", sidebarOpen)
     onOutlineOpenChanged: if (layoutSettings.item) (layoutSettings.item as Settings).setValue("outlineOpen", outlineOpen)
+    // Kept once the drag is over, not on every step of it.
+    function rememberWidths() {
+        if (!layoutSettings.item)
+            return;
+        (layoutSettings.item as Settings).setValue("sidebarWidth", sidebarChosen);
+        (layoutSettings.item as Settings).setValue("outlineWidth", outlineChosen);
+    }
 
     // Alibi: the sync tool behind the vault, when there is one.
     readonly property var syncRef: typeof sync !== "undefined" ? sync : null
@@ -937,6 +997,35 @@ ApplicationWindow {
             onCloseRequested: function(index) { win.closeTab(index); }
         }
 
+        // The edges between the panels and the page, to drag wider or
+        // narrower. Mirrored windows have the panels the other way round.
+        PanelEdge {
+            objectName: "sidebarEdge"
+            // Over the page's margin, clear of the tree's scroll bar.
+            border: win.mirrored ? 6 : 2
+            x: (win.mirrored ? win.width - win.sidebarWidth : win.sidebarWidth) - border
+            visible: win.sidebarWidth > 0
+            onMoved: function(delta) {
+                win.sidebarChosen = Math.max(win.chromeSize(200), Math.min(win.chromeSize(600),
+                                             win.sidebarSize + (win.mirrored ? -delta : delta)));
+            }
+            onReset: win.sidebarChosen = 0
+        }
+
+        PanelEdge {
+            objectName: "outlineEdge"
+            // Over the outline's padding, clear of the page's scroll bar.
+            border: win.mirrored ? 6 : 2
+            x: (win.mirrored ? win.outlineWidth : win.width - win.outlineWidth) - border
+            anchors.topMargin: win.tabBarHeight
+            visible: win.outlineWidth > 0
+            onMoved: function(delta) {
+                win.outlineChosen = Math.max(win.chromeSize(180), Math.min(win.chromeSize(500),
+                                             win.outlineSize + (win.mirrored ? delta : -delta)));
+            }
+            onReset: win.outlineChosen = 0
+        }
+
         // Over the page while the outline is a drawer: a click on it closes
         // the drawer, and the page dims a little so the drawer reads on top.
         Rectangle {
@@ -961,7 +1050,7 @@ ApplicationWindow {
             anchors.top: parent.top
             anchors.bottom: parent.bottom
             anchors.topMargin: win.tabBarHeight
-            width: win.chromeSize(250)
+            width: win.outlineSize
             z: win.outlineDrawer ? 30 : 0
             visible: win.outlineShown
             headings: win.outlineHeadings
@@ -1001,7 +1090,14 @@ ApplicationWindow {
             contentWidth: width
             contentHeight: Math.max(height, editor.y + editor.implicitHeight + 220)
             boundsBehavior: Flickable.StopAtBounds
-            ScrollBar.vertical: ScrollBar {
+            // Alibi: Folio's thin bar, on the page's own edge rather than
+            // inside its margin.
+            ScrollBar.vertical: UiScrollBar {
+                parent: editorFlick.parent
+                anchors.top: editorFlick.top
+                anchors.bottom: editorFlick.bottom
+                anchors.right: parent.right
+                anchors.rightMargin: win.outlineWidth
                 policy: ScrollBar.AsNeeded
                 // Wheel scrolling moves contentY directly rather than
                 // flicking the Flickable, so the bar has to be told about

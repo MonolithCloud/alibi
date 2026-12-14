@@ -92,6 +92,10 @@ public:
     Q_INVOKABLE QString createNote(const QString &folder);
     Q_INVOKABLE QString createFolder(const QString &parentFolder);
     Q_INVOKABLE QString rename(const QString &path, const QString &newName);
+    // Moves a note or folder into another folder of the vault (the vault
+    // itself for its top level), keeping its name; a note's conflict copies
+    // go with it, and moved folders stay open. Nothing is overwritten.
+    Q_INVOKABLE QString move(const QString &path, const QString &folder);
     Q_INVOKABLE bool moveToTrash(const QString &path);
 
 public slots:

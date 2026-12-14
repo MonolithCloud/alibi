@@ -11,6 +11,7 @@
 #include <QQmlComponent>
 #include <QQmlContext>
 #include <QQmlEngine>
+#include <QQuickItem>
 #include <QQuickStyle>
 #include <QQuickWindow>
 #include <QStandardPaths>
@@ -318,6 +319,61 @@ private slots:
         QCOMPARE(failures.size(), 4);
         QVERIFY(QFileInfo::exists(dir.filePath(QStringLiteral("Chapter one.md"))));
         QCOMPARE(read(dir.filePath(QStringLiteral("taken.md"))), QByteArray());
+    }
+
+    void movesBetweenFolders() {
+        QTemporaryDir dir;
+        QVERIFY(write(dir.filePath(QStringLiteral("plan.md")), "the plan"));
+        QVERIFY(write(dir.filePath(QStringLiteral("Book/one.md")), "one"));
+        QVERIFY(write(dir.filePath(QStringLiteral("Book/Part/two.md")), "two"));
+        QVERIFY(write(dir.filePath(QStringLiteral("Archive/plan.md")), "an old plan"));
+        QVERIFY(QDir(dir.path()).mkpath(QStringLiteral("Empty")));
+        NoSyncProvider sync;
+        Vault vault(&sync);
+        vault.setPath(dir.path());
+        QSignalSpy failures(&vault, &Vault::failed);
+
+        // Into a folder, and back out to the top.
+        const QString moved = vault.move(dir.filePath(QStringLiteral("Book/one.md")), dir.filePath(QStringLiteral("Empty")));
+        QCOMPARE(moved, dir.filePath(QStringLiteral("Empty/one.md")));
+        QCOMPARE(read(moved), QByteArray("one"));
+        QVERIFY(vault.contains(moved) && vault.rowOf(moved) >= 0);
+        QCOMPARE(vault.move(moved, QString()), dir.filePath(QStringLiteral("one.md")));
+
+        // A folder takes what is inside it along, and stays open.
+        vault.setExpanded(dir.filePath(QStringLiteral("Book")), true);
+        const QString book = vault.move(dir.filePath(QStringLiteral("Book")), dir.filePath(QStringLiteral("Empty")));
+        QCOMPARE(book, dir.filePath(QStringLiteral("Empty/Book")));
+        QCOMPARE(read(dir.filePath(QStringLiteral("Empty/Book/Part/two.md"))), QByteArray("two"));
+        QVERIFY(vault.entryAt(vault.rowOf(book)).value(QStringLiteral("expanded")).toBool());
+
+        // Where it already is, it stays, without a complaint.
+        QCOMPARE(vault.move(book, dir.filePath(QStringLiteral("Empty"))), book);
+        QCOMPARE(failures.size(), 0);
+
+        // Never into itself, never over another file, never out of the vault.
+        QVERIFY(vault.move(book, dir.filePath(QStringLiteral("Empty/Book/Part"))).isEmpty());
+        QVERIFY(vault.move(dir.filePath(QStringLiteral("plan.md")), dir.filePath(QStringLiteral("Archive"))).isEmpty());
+        QVERIFY(vault.move(dir.filePath(QStringLiteral("plan.md")), QDir::tempPath()).isEmpty());
+        QCOMPARE(failures.size(), 3);
+        QCOMPARE(read(dir.filePath(QStringLiteral("plan.md"))), QByteArray("the plan"));
+        QCOMPARE(read(dir.filePath(QStringLiteral("Archive/plan.md"))), QByteArray("an old plan"));
+    }
+
+    void conflictCopiesMoveWithTheirNote() {
+        QTemporaryDir dir;
+        QVERIFY(write(dir.filePath(QStringLiteral("note.md")), "mine"));
+        QVERIFY(write(dir.filePath(QStringLiteral("note.sync-conflict-20261210-201738-ABCD234.md")), "theirs"));
+        QVERIFY(QDir(dir.path()).mkpath(QStringLiteral("Folder")));
+        SyncthingProvider sync;
+        Vault vault(&sync);
+        vault.setPath(dir.path());
+
+        QCOMPARE(vault.move(dir.filePath(QStringLiteral("note.md")), dir.filePath(QStringLiteral("Folder"))),
+                 dir.filePath(QStringLiteral("Folder/note.md")));
+        QCOMPARE(read(dir.filePath(QStringLiteral("Folder/note.sync-conflict-20261210-201738-ABCD234.md"))),
+                 QByteArray("theirs"));
+        QVERIFY(!QFileInfo::exists(dir.filePath(QStringLiteral("note.sync-conflict-20261210-201738-ABCD234.md"))));
     }
 
     void trashKeepsWhatItRemoves() {
@@ -639,6 +695,88 @@ private slots:
         QMetaObject::invokeMethod(window.data(), "reopenClosedTab");
         QCOMPARE(tabs.paths(), QStringList{a});
         QCOMPARE(editor->property("text").toString(), QStringLiteral("# One\nalpha beta gamma\n\n## Two\nmore\n"));
+
+        QVERIFY2(warnings.isEmpty(), qPrintable(warnings.join(QLatin1Char('\n'))));
+    }
+
+    void windowDragsNotesBetweenFolders() {
+        QTemporaryDir dir;
+        QVERIFY(write(dir.filePath(QStringLiteral("Folder/inside.md")), "inside"));
+        QVERIFY(write(dir.filePath(QStringLiteral("note.md")), "loose"));
+        SyncthingProvider sync;
+        Vault vault(&sync);
+        vault.setPath(dir.path());
+        TabList tabs;
+        Backend backend;
+
+        QQmlEngine engine;
+        QStringList warnings;
+        connect(&engine, &QQmlEngine::warnings, this, [&](const QList<QQmlError> &errors) {
+            for (const QQmlError &error : errors)
+                warnings << error.toString();
+        });
+        engine.rootContext()->setContextProperty(QStringLiteral("backend"), &backend);
+        Theme folioTheme(QStringLiteral("/nonexistent/theme"), nullptr, QStringLiteral("/bin/false"),
+                         QStringLiteral("/nonexistent/socket"));
+        engine.rootContext()->setContextProperty(QStringLiteral("theme"), &folioTheme);
+        engine.rootContext()->setContextProperty(QStringLiteral("vault"), &vault);
+        engine.rootContext()->setContextProperty(QStringLiteral("tabs"), &tabs);
+        QQmlComponent component(&engine, QUrl::fromLocalFile(QFINDTESTDATA("../src/Main.qml")));
+        QVERIFY2(component.isReady(), qPrintable(component.errorString()));
+        QScopedPointer<QObject> object(component.create());
+        auto *window = qobject_cast<QQuickWindow *>(object.data());
+        QVERIFY(window);
+        window->resize(1200, 800);
+        window->show();
+        QVERIFY(QTest::qWaitForWindowExposed(window));
+
+        auto *tree = window->findChild<QQuickItem *>(QStringLiteral("vaultTree"));
+        QVERIFY(tree);
+        const auto rowCenter = [&](const QString &path) {
+            QQuickItem *item = nullptr;
+            QMetaObject::invokeMethod(tree, "itemAtIndex", Q_RETURN_ARG(QQuickItem *, item),
+                                      Q_ARG(int, vault.rowOf(path)));
+            return item ? item->mapToScene(QPointF(item->width() / 2, item->height() / 2)).toPoint() : QPoint();
+        };
+        const auto drag = [&](QPoint from, QPoint to) {
+            QTest::mousePress(window, Qt::LeftButton, {}, from);
+            for (int step = 1; step <= 10; ++step) {
+                QTest::mouseMove(window, from + (to - from) * step / 10);
+                QTest::qWait(10);
+            }
+            QTest::mouseRelease(window, Qt::LeftButton, {}, to);
+            QTest::qWait(50);
+        };
+
+        // Onto a folder: into it.
+        const QString note = dir.filePath(QStringLiteral("note.md"));
+        const QString moved = dir.filePath(QStringLiteral("Folder/note.md"));
+        drag(rowCenter(note), rowCenter(dir.filePath(QStringLiteral("Folder"))));
+        QTRY_VERIFY(QFileInfo::exists(moved));
+        QVERIFY(!QFileInfo::exists(note));
+
+        // Onto the empty space under the notes: back out to the top.
+        const QPoint below = tree->mapToScene(QPointF(tree->width() / 2, tree->height() - 20)).toPoint();
+        QTRY_VERIFY(vault.rowOf(moved) >= 0);
+        drag(rowCenter(moved), below);
+        QTRY_VERIFY(QFileInfo::exists(note));
+        QCOMPARE(read(note), QByteArray("loose"));
+
+        // Let go outside the tree: nothing moves.
+        const QPoint page = QPoint(900, 400);
+        drag(rowCenter(note), page);
+        QVERIFY(QFileInfo::exists(note));
+
+        // The tree's edge drags wider, and a double click puts it back.
+        auto *edge = window->findChild<QQuickItem *>(QStringLiteral("sidebarEdge"));
+        QVERIFY(edge);
+        const int before = window->property("sidebarWidth").toInt();
+        const QPoint grip = edge->mapToScene(QPointF(edge->width() / 2, 300)).toPoint();
+        drag(grip, grip + QPoint(80, 0));
+        QCOMPARE(window->property("sidebarWidth").toInt(), before + 80);
+        const QPoint moved2 = edge->mapToScene(QPointF(edge->width() / 2, 300)).toPoint();
+        QTest::mouseDClick(window, Qt::LeftButton, {}, moved2);
+        QTRY_COMPARE(window->property("sidebarWidth").toInt(), before);
 
         QVERIFY2(warnings.isEmpty(), qPrintable(warnings.join(QLatin1Char('\n'))));
     }

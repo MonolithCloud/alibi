@@ -381,6 +381,76 @@ QString Vault::rename(const QString &path, const QString &newName) {
     return target;
 }
 
+QString Vault::move(const QString &path, const QString &folder) {
+    const QFileInfo info(path);
+    const QString source = QDir::cleanPath(info.absoluteFilePath());
+    const QString destination = QDir::cleanPath(folder.isEmpty() ? m_path : QFileInfo(folder).absoluteFilePath());
+    if (!contains(source) || source == m_path || !info.exists()) {
+        emit failed(tr("Only notes and folders inside the vault can be moved."));
+        return {};
+    }
+    if (!contains(destination) || !QFileInfo(destination).isDir()) {
+        emit failed(tr("%1 isn't a folder in the vault.").arg(QFileInfo(destination).fileName()));
+        return {};
+    }
+    if (QDir::cleanPath(info.absolutePath()) == destination)
+        return source;
+    if (info.isDir() && (destination == source || destination.startsWith(source + QLatin1Char('/')))) {
+        emit failed(tr("A folder can't go inside itself."));
+        return {};
+    }
+    const QString target = QDir(destination).filePath(info.fileName());
+    if (QFileInfo::exists(target)) {
+        emit failed(tr("%1 already exists in %2.").arg(info.fileName(),
+                    destination == m_path ? QFileInfo(m_path).fileName() : QFileInfo(destination).fileName()));
+        return {};
+    }
+
+    // A note's conflict copies sit beside it under its name, so they only
+    // stay its copies if they move along.
+    QStringList copies;
+    if (!info.isDir() && m_sync) {
+        const QStringList siblings = info.dir().entryList(QDir::Files | QDir::NoDotAndDotDot);
+        for (const QString &name : siblings)
+            if (m_sync->conflictOriginal(name) == info.fileName())
+                copies << name;
+    }
+
+    const QString oldRelative = relativePath(source);
+    if (!QDir().rename(source, target)) {
+        emit failed(tr("Could not move %1.").arg(info.fileName()));
+        return {};
+    }
+    for (const QString &name : std::as_const(copies)) {
+        const QString copyTarget = QDir(destination).filePath(name);
+        if (!QFileInfo::exists(copyTarget))
+            QDir().rename(info.dir().filePath(name), copyTarget);
+    }
+
+    // A moved folder, and the folders inside it, stay as open as they were.
+    if (info.isDir()) {
+        const QString newRelative = relativePath(target);
+        QSet<QString> expanded;
+        for (const QString &entry : std::as_const(m_expanded)) {
+            if (entry == oldRelative)
+                expanded.insert(newRelative);
+            else if (entry.startsWith(oldRelative + QLatin1Char('/')))
+                expanded.insert(newRelative + entry.mid(oldRelative.size()));
+            else
+                expanded.insert(entry);
+        }
+        m_expanded = expanded;
+        QStringList stored(m_expanded.begin(), m_expanded.end());
+        stored.sort();
+        QSettings().setValue(expandedSetting, stored);
+    }
+    // The folder it went into opens, so the moved row is there to see.
+    if (destination != m_path)
+        setExpanded(destination, true);
+    rescan();
+    return target;
+}
+
 QString Vault::internalFolder(const QString &kind) const {
     return QDir(m_path).filePath(internalName + QLatin1Char('/') + kind);
 }

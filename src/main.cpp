@@ -98,7 +98,7 @@ int main(int argc, char *argv[]) {
     QObject::connect(&vault, &Vault::pathChanged, &sync, [&sync, &vault] { sync.setFolder(vault.path()); });
     engine.rootContext()->setContextProperty(QStringLiteral("sync"), &sync);
     QObject::connect(&backend, &Backend::aboutToDiscard, &vault, &Vault::backup);
-    QObject::connect(&vault, &Vault::failed, &backend, &Backend::setStatus);
+    QObject::connect(&vault, &Vault::failed, &backend, &Backend::setProblemStatus);
     engine.rootContext()->setContextProperty(QStringLiteral("vault"), &vault);
     // The open tabs, as they were at the last quit. The window loads the one
     // in front once it is up, unless a recovered draft is already there.

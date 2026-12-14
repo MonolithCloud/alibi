@@ -79,6 +79,30 @@ FocusScope {
             trashDialog.ask(root.selectedPath, root.selected.name, root.selected.folder);
     }
 
+    // Moves a dragged note or folder into a folder ("" for the vault's top).
+    function moveEntry(path, folder) {
+        if (!root.prepareChange())
+            return;
+        var moved = vault.move(path, folder);
+        if (moved !== "" && moved !== path) {
+            root.selectPath(moved);
+            root.renamed(path, moved);
+        }
+    }
+
+    // The folder a drop on this row moves into: the folder itself, or the
+    // folder a note sits in ("" for the vault's top level).
+    function dropFolderFor(entryPath, folder) {
+        if (folder)
+            return entryPath;
+        var parent = entryPath.substring(0, entryPath.lastIndexOf("/"));
+        return parent === vault.path ? "" : parent;
+    }
+
+    function folderName(folder) {
+        return folder === "" ? vault.path.split("/").pop() : folder.split("/").pop();
+    }
+
     function activate(row, newTab) {
         var entry = vault.entryAt(row);
         if (entry.folder)
@@ -171,6 +195,14 @@ FocusScope {
             Layout.fillWidth: true
             Layout.fillHeight: true
 
+            // A drop on the empty space under the notes moves to the top level.
+            DropArea {
+                id: topDrop
+                anchors.fill: parent
+                keys: ["alibi/vault-entry"]
+                onEntered: dragProxy.target = ""
+            }
+
             ListView {
                 id: tree
                 objectName: "vaultTree"
@@ -183,7 +215,7 @@ FocusScope {
                 spacing: 1
                 boundsBehavior: Flickable.StopAtBounds
                 highlightMoveDuration: 0
-                ScrollBar.vertical: ScrollBar { policy: ScrollBar.AsNeeded }
+                ScrollBar.vertical: UiScrollBar {}
 
                 Keys.onPressed: function(event) {
                     var item = root.selected;
@@ -222,6 +254,9 @@ FocusScope {
                     readonly property bool open: path === root.currentPath
                     readonly property bool keyed: ListView.isCurrentItem && tree.activeFocus
                     readonly property bool conflict: conflictOf !== ""
+                    readonly property string dropFolder: root.dropFolderFor(path, folder)
+                    // Lit while something dragged would land in this folder.
+                    readonly property bool dropLit: dragProxy.active && folder && dragProxy.target === path
 
                     width: ListView.view.width
                     height: root.scaled(32)
@@ -231,11 +266,12 @@ FocusScope {
                         anchors.leftMargin: 12
                         anchors.rightMargin: 12
                         radius: Math.min(4, theme.radius)
-                        color: row.open ? Qt.alpha(theme.accent, 0.18)
-                             : rowHover.hovered ? Qt.alpha(theme.foreground, 0.06)
+                        color: row.open || row.dropLit ? Qt.alpha(theme.accent, 0.18)
+                             : rowHover.hovered && !dragProxy.active ? Qt.alpha(theme.foreground, 0.06)
                              : "transparent"
-                        border.width: row.keyed ? 1 : 0
+                        border.width: row.dropLit ? 2 : row.keyed ? 1 : 0
                         border.color: theme.accent
+                        opacity: dragProxy.active && dragProxy.path === row.path ? 0.4 : 1
 
                         HoverHandler { id: rowHover }
 
@@ -296,10 +332,73 @@ FocusScope {
                         }
                     }
 
+                    DropArea {
+                        anchors.fill: parent
+                        keys: ["alibi/vault-entry"]
+                        onEntered: {
+                            dragProxy.target = row.dropFolder;
+                            // A closed folder held under the pointer opens,
+                            // so a note can go deeper, as Folio springs open.
+                            if (row.folder && !row.expanded)
+                                springOpen.restart();
+                        }
+                        onExited: springOpen.stop()
+                        Timer {
+                            id: springOpen
+                            interval: 700
+                            onTriggered: root.vault.setExpanded(row.path, true)
+                        }
+                    }
+
                     MouseArea {
+                        id: rowMouse
+                        property bool dragged: false
                         anchors.fill: parent
                         acceptedButtons: Qt.LeftButton | Qt.RightButton | Qt.MiddleButton
+                        // A row dragged past a few pixels moves to another folder.
+                        drag.target: row.conflict ? null : dragProxy
+                        drag.threshold: 6
+                        preventStealing: true
+                        onPressed: function(mouse) {
+                            dragged = false;
+                            if (mouse.button !== Qt.LeftButton)
+                                return;
+                            var at = row.mapToItem(root, 0, 0);
+                            dragProxy.x = at.x + 12;
+                            dragProxy.y = at.y;
+                            dragProxy.Drag.hotSpot.x = mouse.x - 12;
+                            dragProxy.Drag.hotSpot.y = mouse.y;
+                            dragProxy.path = row.path;
+                            dragProxy.label = root.displayName(row.name, row.folder);
+                            dragProxy.folder = row.folder;
+                            dragProxy.target = row.dropFolder;
+                        }
+                        drag.onActiveChanged: {
+                            if (drag.active) {
+                                dragged = true;
+                                dragProxy.dragging = true;
+                            }
+                        }
+                        onReleased: function(mouse) {
+                            if (!dragged)
+                                return;
+                            var path = dragProxy.path;
+                            var target = dragProxy.target;
+                            // Let go outside the tree, nothing moves.
+                            var at = rowMouse.mapToItem(tree, mouse.x, mouse.y);
+                            var inside = at.x >= 0 && at.x < tree.width && at.y >= 0 && at.y < tree.height;
+                            dragProxy.dragging = false;
+                            dragProxy.path = "";
+                            if (inside)
+                                root.moveEntry(path, target);
+                        }
+                        onCanceled: {
+                            dragProxy.dragging = false;
+                            dragProxy.path = "";
+                        }
                         onClicked: function(mouse) {
+                            if (dragged)
+                                return;
                             tree.currentIndex = row.index;
                             if (mouse.button === Qt.RightButton) {
                                 contextMenu.popup();
@@ -337,6 +436,67 @@ FocusScope {
                     onClicked: root.vault.createFolderIfMissing()
                 }
             }
+        }
+    }
+
+    // What follows the pointer while a row is dragged: its name, and where
+    // it would go.
+    Rectangle {
+        id: dragProxy
+        property string path: ""
+        property string label: ""
+        property bool folder: false
+        // The folder it would land in ("" for the vault's top level).
+        property string target: ""
+        readonly property bool active: dragging
+        width: Math.min(root.width - 24, dragContent.implicitWidth + 28)
+        height: root.scaled(32)
+        visible: Drag.active
+        z: 100
+        radius: Math.min(4, theme.radius)
+        color: theme.background
+        border.width: 1
+        border.color: theme.accent
+        // Set by the row being dragged, for as long as its drag lasts.
+        property bool dragging: false
+        Drag.active: dragging
+        Drag.keys: ["alibi/vault-entry"]
+        Drag.supportedActions: Qt.MoveAction
+
+        Row {
+            id: dragContent
+            anchors.verticalCenter: parent.verticalCenter
+            x: 14
+            spacing: 8
+            Glyph {
+                anchors.verticalCenter: parent.verticalCenter
+                name: dragProxy.folder ? "folder" : "documents"
+                size: 16
+                color: dragProxy.folder ? theme.accent : theme.secondaryForeground
+            }
+            UiText {
+                anchors.verticalCenter: parent.verticalCenter
+                text: qsTr("Move %1 to %2").arg(dragProxy.label).arg(root.vault ? root.folderName(dragProxy.target) : "")
+                color: theme.foreground
+            }
+        }
+    }
+
+    // A drag held near the top or bottom of the tree scrolls it.
+    Timer {
+        interval: 30
+        repeat: true
+        running: dragProxy.dragging
+        onTriggered: {
+            var y = dragProxy.mapToItem(tree, 0, dragProxy.Drag.hotSpot.y).y;
+            var edge = root.scaled(32);
+            var step = 0;
+            if (y < edge)
+                step = -Math.max(2, (edge - y) / 3);
+            else if (y > tree.height - edge)
+                step = Math.max(2, (y - tree.height + edge) / 3);
+            if (step !== 0)
+                tree.contentY = Math.max(0, Math.min(tree.contentHeight - tree.height, tree.contentY + step));
         }
     }
 

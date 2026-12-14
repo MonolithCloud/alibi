@@ -78,7 +78,7 @@ Rectangle {
         spacing: 1
         boundsBehavior: Flickable.StopAtBounds
         model: root.headings
-        ScrollBar.vertical: ScrollBar { policy: ScrollBar.AsNeeded }
+        ScrollBar.vertical: UiScrollBar {}
 
         delegate: Item {
             id: entry
