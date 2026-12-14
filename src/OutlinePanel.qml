@@ -50,29 +50,14 @@ Rectangle {
         color: Qt.alpha(theme.foreground, 0.12)
     }
 
-    UiText {
-        id: heading
-        anchors.left: parent.left
-        anchors.right: parent.right
-        anchors.top: parent.top
-        anchors.leftMargin: 26
-        anchors.rightMargin: 12
-        anchors.topMargin: 20
-        text: qsTr("Outline")
-        color: theme.secondaryForeground
-        size: 11
-        font.letterSpacing: 1.3
-        font.capitalization: Font.AllUppercase
-    }
-
     ListView {
         id: list
         objectName: "outlineList"
         anchors.left: parent.left
         anchors.right: parent.right
-        anchors.top: heading.bottom
+        anchors.top: parent.top
         anchors.bottom: parent.bottom
-        anchors.topMargin: 6
+        anchors.topMargin: 12
         anchors.bottomMargin: root.scaled(36)
         clip: true
         spacing: 1
@@ -106,10 +91,12 @@ Rectangle {
                     verticalAlignment: Text.AlignVCenter
                     text: entry.modelData.title
                     elide: Text.ElideRight
-                    // Top-level headings carry the outline; the ones under them step back.
+                    // Quieter than the page beside it: top-level headings a
+                    // little dimmed, the ones under them more, and the one
+                    // being written in the accent.
                     color: entry.here ? theme.accent
-                         : entry.depth === 0 ? theme.foreground
-                         : theme.secondaryForeground
+                         : entry.depth === 0 ? Qt.alpha(theme.foreground, 0.75)
+                         : Qt.alpha(theme.secondaryForeground, 0.85)
                 }
             }
 

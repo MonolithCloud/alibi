@@ -237,17 +237,17 @@ FocusScope {
                                 }
                             }
 
+                            // Only a conflict copy carries a sign; the arrow
+                            // already tells a folder from a note.
                             Glyph {
-                                name: row.folder ? "folder" : row.conflict ? "warning" : "documents"
-                                size: 16
-                                color: row.conflict ? theme.yellow
-                                     : row.folder ? theme.accent
-                                     : theme.secondaryForeground
+                                visible: row.conflict
+                                name: "warning"
+                                size: 14
+                                color: theme.yellow
                             }
 
                             UiText {
                                 Layout.fillWidth: true
-                                Layout.leftMargin: 6
                                 text: row.conflict
                                     ? qsTr("Other version, %1").arg(row.modified.toLocaleString(Qt.locale(), Locale.ShortFormat))
                                     : root.displayName(row.name, row.folder)
@@ -410,12 +410,6 @@ FocusScope {
             anchors.verticalCenter: parent.verticalCenter
             x: 14
             spacing: 8
-            Glyph {
-                anchors.verticalCenter: parent.verticalCenter
-                name: dragProxy.folder ? "folder" : "documents"
-                size: 16
-                color: dragProxy.folder ? theme.accent : theme.secondaryForeground
-            }
             UiText {
                 anchors.verticalCenter: parent.verticalCenter
                 text: qsTr("Move %1 to %2").arg(dragProxy.label).arg(root.vault ? root.folderName(dragProxy.target) : "")

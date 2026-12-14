@@ -97,10 +97,11 @@ Rectangle {
         objectName: "tabStrip"
         anchors.top: parent.top
         anchors.bottom: parent.bottom
-        anchors.left: sidebarButton.visible ? sidebarButton.right : parent.left
-        anchors.right: outlineButton.visible ? outlineButton.left : parent.right
-        anchors.leftMargin: 4
-        anchors.rightMargin: 4
+        // Centred in the band while the tabs fit, then filling it between
+        // the buttons and scrolling, as a browser's tabs do.
+        readonly property real room: root.width - 2 * (outlineButton.width + 18)
+        width: Math.min(contentWidth, room)
+        x: Math.round((root.width - width) / 2)
         orientation: ListView.Horizontal
         boundsBehavior: Flickable.StopAtBounds
         clip: true
