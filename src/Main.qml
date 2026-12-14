@@ -1718,17 +1718,64 @@ ApplicationWindow {
                     return "";
                 }
 
+                // Alibi: where the todo box under the pointer starts (its
+                // "["), or -1. Only the three characters of the box count,
+                // measured as linkUrlUnder measures a link.
+                function todoBoxUnder(x, y) {
+                    var caret = positionAt(x, y);
+                    // A box sits at the start of its line, so a short look
+                    // back finds the line's start or rules the box out.
+                    var from = Math.max(0, caret - 200);
+                    var before = getText(from, caret);
+                    var newline = before.lastIndexOf("\n");
+                    if (newline < 0 && from > 0)
+                        return -1;
+                    var lineStart = from + newline + 1;
+                    var line = getText(lineStart, Math.min(length, lineStart + 200)).split("\n")[0];
+                    var match = line.match(/^(\s*(?:[-+*]|\d+[.)])\s+)\[[ xX]\](?=\s|$)/);
+                    if (!match)
+                        return -1;
+                    var box = lineStart + match[1].length;
+                    var first = positionToRectangle(box);
+                    var last = positionToRectangle(box + 3);
+                    if (last.y !== first.y)
+                        return -1;
+                    return y >= first.y && y < first.y + first.height && x >= first.x && x < last.x ? box : -1;
+                }
+
+                property bool overTodoBox: false
+
                 MouseArea {
                     anchors.fill: parent
                     acceptedButtons: Qt.NoButton
                     hoverEnabled: true
-                    cursorShape: Qt.IBeamCursor
+                    cursorShape: editor.overTodoBox ? Qt.PointingHandCursor : Qt.IBeamCursor
                     onPositionChanged: (mouse) => {
                         editor.linkHoverX = mouse.x;
                         editor.linkHoverY = mouse.y;
                         editor.hoveredLinkUrl = editor.linkUrlUnder(mouse.x, mouse.y);
+                        editor.overTodoBox = editor.todoBoxUnder(mouse.x, mouse.y) >= 0;
                     }
-                    onExited: editor.hoveredLinkUrl = ""
+                    onExited: {
+                        editor.hoveredLinkUrl = "";
+                        editor.overTodoBox = false;
+                    }
+                }
+
+                // Alibi: a click on a todo's box ticks or unticks it, as one
+                // step to undo; the caret stays where the click put it.
+                TapHandler {
+                    acceptedButtons: Qt.LeftButton
+                    acceptedModifiers: Qt.NoModifier
+                    onTapped: function(point) {
+                        var box = editor.todoBoxUnder(point.position.x, point.position.y);
+                        if (box < 0)
+                            return;
+                        var done = editor.getText(box + 1, box + 2) !== " ";
+                        var caret = editor.cursorPosition;
+                        editor.replaceText(box + 1, box + 2, done ? " " : "x");
+                        editor.cursorPosition = caret;
+                    }
                 }
 
                 ToolTip {

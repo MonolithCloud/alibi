@@ -12,7 +12,11 @@ public:
     explicit MarkdownHighlighter(QTextDocument *document);
 
     void setTheme(bool darkMode, const QString &background, const QString &foreground,
-                  const QString &accent, const QString &codeBackground);
+                  const QString &accent, const QString &codeBackground,
+                  const QString &highlight = QString());
+    // Alibi: how much larger a heading of each level (1 to 6) is than the
+    // body text, so a chapter reads apart from its sections.
+    static qreal headingScale(int level);
     void setSearch(const QString &query, int currentMatchStart);
     void clearCurrentMatch();
     void setCaret(int position);
@@ -84,14 +88,24 @@ private:
     QString m_customForeground;
     QString m_customAccent;
     QString m_customCodeBackground;
+    QString m_customHighlight;
     QTextCharFormat m_markerFormat;
     QTextCharFormat m_hiddenMarkerFormat;
     QTextCharFormat m_headingFormat;
+    // Alibi: per level, 1 to 6 at 0 to 5, sized and in the theme's colours.
+    QTextCharFormat m_headingFormats[6];
+    QTextCharFormat m_headingMarkerFormats[6];
     QTextCharFormat m_boldFormat;
     QTextCharFormat m_italicFormat;
     QTextCharFormat m_codeFormat;
     QTextCharFormat m_fenceFormat;
     QTextCharFormat m_quoteFormat;
+    QTextCharFormat m_quoteMarkerFormat;
+    // Alibi: a todo's open box calls for attention; a done one, box and
+    // text, steps back.
+    QTextCharFormat m_openBoxFormat;
+    QTextCharFormat m_doneBoxFormat;
+    QTextCharFormat m_doneTaskFormat;
     QTextCharFormat m_linkFormat;
     QString m_searchQuery;
     SearchPattern m_searchPattern;

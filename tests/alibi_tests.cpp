@@ -13,6 +13,7 @@
 #include <QQmlEngine>
 #include <QQuickWindow>
 #include <QQuickStyle>
+#include <QStyleHints>
 #include <QQuickItem>
 #include <QQuickTextDocument>
 #include <QStandardPaths>
@@ -1517,6 +1518,51 @@ private slots:
         QCOMPARE(backend.linkUrlAt(5), QString());
     }
 
+    void ticksTodosWhereTheirBoxIsClicked() {
+        Backend backend;
+        QQmlEngine engine;
+        engine.rootContext()->setContextProperty(QStringLiteral("backend"), &backend);
+        Theme folioTheme(QStringLiteral("/nonexistent/theme"), nullptr, QStringLiteral("/bin/false"),
+                         QStringLiteral("/nonexistent/socket"));
+        engine.rootContext()->setContextProperty(QStringLiteral("theme"), &folioTheme);
+        QQmlComponent component(&engine, QUrl::fromLocalFile(QFINDTESTDATA("../src/Main.qml")));
+        QVERIFY2(component.isReady(), qPrintable(component.errorString()));
+        QScopedPointer<QObject> object(component.create());
+        auto *window = qobject_cast<QQuickWindow *>(object.data());
+        QVERIFY(window);
+        window->show();
+        QVERIFY(QTest::qWaitForWindowExposed(window));
+
+        auto *editor = window->findChild<QQuickItem *>(QStringLiteral("sourceEditor"));
+        QVERIFY(editor);
+        editor->setProperty("text", QStringLiteral("- [ ] open\n- [x] done\nnot - [ ] a box"));
+        const auto click = [&](int position) {
+            QRectF box;
+            QMetaObject::invokeMethod(editor, "positionToRectangle", Q_RETURN_ARG(QRectF, box),
+                                      Q_ARG(int, position));
+            const QPointF inside(box.x() + 2, box.y() + box.height() / 2);
+            QTest::mouseClick(window, Qt::LeftButton, {}, editor->mapToScene(inside).toPoint());
+            // Past the double-click interval, so clicks stay single.
+            QTest::qWait(QGuiApplication::styleHints()->mouseDoubleClickInterval() + 50);
+        };
+        const auto text = [&] { return editor->property("text").toString(); };
+
+        // The space inside the open box: ticked.
+        click(3);
+        QCOMPARE(text(), QStringLiteral("- [x] open\n- [x] done\nnot - [ ] a box"));
+        // A done box's bracket: unticked.
+        const int second = int(text().indexOf(QLatin1Char('\n'))) + 1;
+        click(second + 2);
+        QCOMPARE(text(), QStringLiteral("- [x] open\n- [ ] done\nnot - [ ] a box"));
+        // The words of a todo, and a box that is not at a line's start: no change.
+        click(7);
+        click(int(text().lastIndexOf(QStringLiteral("[ ]"))) + 1);
+        QCOMPARE(text(), QStringLiteral("- [x] open\n- [ ] done\nnot - [ ] a box"));
+        // Each tick is one step to undo.
+        QMetaObject::invokeMethod(editor, "undo");
+        QCOMPARE(text(), QStringLiteral("- [x] open\n- [x] done\nnot - [ ] a box"));
+    }
+
     void showsLinkTooltipUrlAsPlainText() {
         const QString mainQmlPath = QFINDTESTDATA("../src/Main.qml");
         QVERIFY(!mainQmlPath.isEmpty());
@@ -1791,7 +1837,8 @@ private slots:
             const auto formats = highlightedFormats(text, caret);
             for (int i : {2, 3, 5, 6}) {
                 QVERIFY(formats.at(i).fontPointSize() != 1.0);
-                QCOMPARE(formats.at(i).foreground().color(), QColor(QStringLiteral("#4f525a")));
+                // The page's text mixed 38% into its background: #101010 into #eeeeee.
+                QCOMPARE(formats.at(i).foreground().color().name(), QStringLiteral("#646464"));
             }
             QCOMPARE(formats.at(4).fontWeight(), int(QFont::Bold));
         }
@@ -1947,6 +1994,40 @@ private slots:
                 QVERIFY(format.fontPointSize() != 1.0);
             }
         }
+    }
+
+    void sizesHeadingsByLevel() {
+        const auto size = [this](const QString &line) {
+            const QTextCharFormat format = highlightedFormats(line).last();
+            return format.hasProperty(QTextFormat::FontPixelSize)
+                ? qreal(format.intProperty(QTextFormat::FontPixelSize)) : format.fontPointSize();
+        };
+        const auto body = [this] { return highlightedFormats(QStringLiteral("text")).last().fontPointSize(); };
+        // A chapter is larger than its sections, which are larger than what
+        // is under them; from the fourth level on, headings are body-sized.
+        QVERIFY(size(QStringLiteral("# A")) > size(QStringLiteral("## A")));
+        QVERIFY(size(QStringLiteral("## A")) > size(QStringLiteral("### A")));
+        QVERIFY(size(QStringLiteral("### A")) > 0);
+        QCOMPARE(size(QStringLiteral("#### A")), body());
+        // The # grows with its heading, so the two sit on one baseline.
+        const auto heading = highlightedFormats(QStringLiteral("# A"));
+        QCOMPARE(heading.first().fontPointSize(), heading.last().fontPointSize());
+        QCOMPARE(heading.first().intProperty(QTextFormat::FontPixelSize),
+                 heading.last().intProperty(QTextFormat::FontPixelSize));
+    }
+
+    void fadesDoneTodos() {
+        const auto open = highlightedFormats(QStringLiteral("- [ ] open"));
+        const auto done = highlightedFormats(QStringLiteral("- [x] done"));
+        // A done todo's words are struck and quieter; an open one's are not.
+        QVERIFY(done.at(7).fontStrikeOut());
+        QVERIFY(!done.at(5).fontStrikeOut());
+        QVERIFY(!open.at(7).fontStrikeOut());
+        QVERIFY(done.at(7).foreground().color() != open.at(7).foreground().color());
+        // The open box stands out from the done one.
+        QVERIFY(open.at(3).foreground().color() != done.at(3).foreground().color());
+        // A box that does not open a list item is just text.
+        QVERIFY(!highlightedFormats(QStringLiteral("a [x] b")).at(6).fontStrikeOut());
     }
 
     void mergesInlineStylesWithTheBlock() {

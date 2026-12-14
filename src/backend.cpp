@@ -352,7 +352,7 @@ void Backend::attachDocument(QObject *textDocument) {
     m_lastDocumentText = currentDocumentText();
     m_highlighter = new MarkdownHighlighter(m_document);
     m_highlighter->setTheme(m_darkMode, m_themeBackground, m_themeForeground, m_themeAccent,
-                            m_themePanelBackground);
+                            m_themePanelBackground, m_themeHighlight);
     m_highlighter->setCaret(m_caretPosition);
 
     connect(m_document, &QTextDocument::contentsChange, this,
@@ -1255,6 +1255,7 @@ void Backend::loadOmarchyTheme() {
     QString selectionForeground;
     QString brightForeground;
     QString lighterBackground;
+    QString yellow;
     QFile file(colorsPath);
     if (file.open(QIODevice::ReadOnly | QIODevice::Text)) {
         QTextStream in(&file);
@@ -1288,6 +1289,8 @@ void Backend::loadOmarchyTheme() {
                 brightForeground = value;
             else if (key == QStringLiteral("lighter_background"))
                 lighterBackground = value;
+            else if (key == QStringLiteral("color3"))
+                yellow = value;
         }
     }
 
@@ -1343,10 +1346,12 @@ void Backend::loadOmarchyTheme() {
     m_themePanelBackground = (lighter.isValid() && lighter != page
                                  ? lighter
                                  : blend(page, QColor(m_themeForeground), 0.06)).name();
+    // Alibi: search matches are marked in the theme's own yellow.
+    m_themeHighlight = QColor(yellow).isValid() ? yellow : QString();
 
     if (m_highlighter) {
         m_highlighter->setTheme(m_darkMode, m_themeBackground, m_themeForeground,
-                                m_themeAccent, m_themePanelBackground);
+                                m_themeAccent, m_themePanelBackground, m_themeHighlight);
     }
 
     if (m_darkMode != wasDark)

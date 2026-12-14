@@ -28,11 +28,12 @@ MarkdownHighlighter::MarkdownHighlighter(QTextDocument *document)
 // One setter for the whole theme, so a theme change rehighlights once.
 void MarkdownHighlighter::setTheme(bool darkMode, const QString &background,
                                    const QString &foreground, const QString &accent,
-                                   const QString &codeBackground) {
+                                   const QString &codeBackground, const QString &highlight) {
     if (m_darkMode == darkMode && m_customBackground == background
             && m_customForeground == foreground && m_customAccent == accent
-            && m_customCodeBackground == codeBackground)
+            && m_customCodeBackground == codeBackground && m_customHighlight == highlight)
         return;
+    m_customHighlight = highlight;
 
     m_darkMode = darkMode;
     m_customBackground = background;
@@ -171,16 +172,32 @@ void MarkdownHighlighter::setCaret(int position) {
         rehighlightBlock(entered);
 }
 
+qreal MarkdownHighlighter::headingScale(int level) {
+    static const qreal scales[] = {1.5, 1.3, 1.15, 1.0, 1.0, 1.0};
+    return scales[qBound(1, level, 6) - 1];
+}
+
 void MarkdownHighlighter::rebuildFormats() {
-    const QColor marker = m_darkMode ? QColor(QStringLiteral("#4f525a"))
-                                     : QColor(QStringLiteral("#aeb1b5"));
     const QColor background = !m_customBackground.isEmpty() ? QColor(m_customBackground)
         : (m_darkMode ? QColor(QStringLiteral("#101010")) : QColor(QStringLiteral("#ffffff")));
     const QColor text = !m_customForeground.isEmpty() ? QColor(m_customForeground)
         : (m_darkMode ? QColor(QStringLiteral("#eeeeee")) : QColor(QStringLiteral("#222324")));
     const QColor link = !m_customAccent.isEmpty() ? QColor(m_customAccent)
         : (m_darkMode ? QColor(QStringLiteral("#5584aa")) : QColor(QStringLiteral("#2077b2")));
-    const QColor quote = marker;
+    // Alibi: every colour comes from the Omarchy theme. Markers recede into
+    // the page by a mix of its own two colours, as Folio's secondary text
+    // does, rather than a fixed grey that suits only some themes; the marks
+    // that give a line its shape (a heading's #, a quote's >) take the accent.
+    const auto mix = [](const QColor &from, const QColor &to, qreal amount) {
+        return QColor::fromRgbF(from.redF() + (to.redF() - from.redF()) * amount,
+                                from.greenF() + (to.greenF() - from.greenF()) * amount,
+                                from.blueF() + (to.blueF() - from.blueF()) * amount);
+    };
+    const QColor marker = mix(background, text, 0.38);
+    const QColor quote = mix(background, text, 0.68);
+    const QColor shapeMarker = mix(background, link, 0.8);
+    const QColor highlight = !m_customHighlight.isEmpty() && QColor(m_customHighlight).isValid()
+        ? QColor(m_customHighlight) : QColor(QStringLiteral("#e0af68"));
 
     m_markerFormat = QTextCharFormat();
     m_markerFormat.setForeground(marker);
@@ -204,6 +221,24 @@ void MarkdownHighlighter::rebuildFormats() {
     m_headingFormat.setForeground(text);
     m_headingFormat.setFontWeight(QFont::Bold);
 
+    // Alibi: headings step down in size by level, from the editor's own size
+    // so they follow its zoom.
+    const QFont base = document() ? document()->defaultFont() : QFont();
+    for (int level = 1; level <= 6; ++level) {
+        const qreal scale = headingScale(level);
+        QTextCharFormat sized;
+        if (scale != 1.0) {
+            if (base.pixelSize() > 0)
+                sized.setProperty(QTextFormat::FontPixelSize, qRound(base.pixelSize() * scale));
+            else if (base.pointSizeF() > 0)
+                sized.setFontPointSize(base.pointSizeF() * scale);
+        }
+        m_headingFormats[level - 1] = m_headingFormat;
+        m_headingFormats[level - 1].merge(sized);
+        m_headingMarkerFormats[level - 1] = sized;
+        m_headingMarkerFormats[level - 1].setForeground(shapeMarker);
+    }
+
     m_boldFormat = QTextCharFormat();
     m_boldFormat.setFontWeight(QFont::Bold);
 
@@ -219,6 +254,17 @@ void MarkdownHighlighter::rebuildFormats() {
     m_fenceFormat = m_codeFormat;
     m_fenceFormat.setForeground(marker);
 
+    m_openBoxFormat = QTextCharFormat();
+    m_openBoxFormat.setForeground(link);
+    m_doneBoxFormat = QTextCharFormat();
+    m_doneBoxFormat.setForeground(marker);
+    m_doneTaskFormat = QTextCharFormat();
+    m_doneTaskFormat.setForeground(mix(background, text, 0.5));
+    m_doneTaskFormat.setFontStrikeOut(true);
+
+    m_quoteMarkerFormat = QTextCharFormat();
+    m_quoteMarkerFormat.setForeground(shapeMarker);
+
     m_quoteFormat = QTextCharFormat();
     m_quoteFormat.setForeground(quote);
     m_quoteFormat.setFontItalic(true);
@@ -228,11 +274,11 @@ void MarkdownHighlighter::rebuildFormats() {
     m_linkFormat.setFontUnderline(true);
 
     m_searchFormat = QTextCharFormat();
-    m_searchFormat.setBackground(m_darkMode ? QColor(QStringLiteral("#725b18"))
-                                            : QColor(QStringLiteral("#ffe58a")));
+    // Alibi: matches in the theme's yellow, mixed into the page so the text
+    // over them still reads; the current one stronger.
+    m_searchFormat.setBackground(mix(background, highlight, 0.3));
     m_currentSearchFormat = QTextCharFormat();
-    m_currentSearchFormat.setBackground(m_darkMode ? QColor(QStringLiteral("#b36b20"))
-                                                   : QColor(QStringLiteral("#ffad42")));
+    m_currentSearchFormat.setBackground(mix(background, highlight, 0.6));
 }
 
 void MarkdownHighlighter::highlightBlock(const QString &text) {
@@ -445,10 +491,11 @@ void MarkdownHighlighter::highlightMarkers(const QString &text) {
         static const QRegularExpression headingRe(QStringLiteral("^(#{1,6})(\\s+)(.*)$"));
         const QRegularExpressionMatch heading = headingRe.match(text);
         if (heading.hasMatch()) {
+            const int level = int(heading.capturedLength(1));
             setFormat(0, heading.capturedLength(1) + heading.capturedLength(2),
-                      m_markerFormat);
+                      m_headingMarkerFormats[level - 1]);
             setFormat(heading.capturedStart(3), heading.capturedLength(3),
-                      m_headingFormat);
+                      m_headingFormats[level - 1]);
             return;
         }
     }
@@ -457,7 +504,7 @@ void MarkdownHighlighter::highlightMarkers(const QString &text) {
         static const QRegularExpression quoteRe(QStringLiteral("^(\\s*>+\\s?)(.*)$"));
         const QRegularExpressionMatch quote = quoteRe.match(text);
         if (quote.hasMatch()) {
-            setFormat(0, quote.capturedLength(1), m_markerFormat);
+            setFormat(0, quote.capturedLength(1), m_quoteMarkerFormat);
             setFormat(quote.capturedStart(2), quote.capturedLength(2), m_quoteFormat);
         }
     }
@@ -467,8 +514,23 @@ void MarkdownHighlighter::highlightMarkers(const QString &text) {
         static const QRegularExpression listRe(
             QStringLiteral("^(\\s*(?:[-+*]|\\d+[.)])\\s+)(.*)$"));
         const QRegularExpressionMatch list = listRe.match(text);
-        if (list.hasMatch())
+        if (list.hasMatch()) {
             setFormat(0, list.capturedLength(1), m_markerFormat);
+            // Alibi: a todo's box, and for a done one, what it says.
+            static const QRegularExpression boxRe(QStringLiteral("^\\[([ xX])\\](?=\\s|$)"));
+            const QRegularExpressionMatch box = boxRe.match(list.captured(2));
+            if (box.hasMatch()) {
+                const int at = int(list.capturedStart(2));
+                const bool done = box.captured(1) != QLatin1String(" ");
+                setFormat(at, 3, done ? m_doneBoxFormat : m_openBoxFormat);
+                // The words are struck, not the space before them.
+                int words = at + 3;
+                while (words < text.length() && text.at(words).isSpace())
+                    ++words;
+                if (done)
+                    setFormat(words, int(text.length()) - words, m_doneTaskFormat);
+            }
+        }
     }
 
     if (isThematicBreak(text))

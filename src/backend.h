@@ -220,6 +220,7 @@ private:
     QString m_themeAccent;
     QString m_themeSelection;
     QString m_themePanelBackground;
+    QString m_themeHighlight;
     QString m_themeSelectionForeground;
     QString m_editorFont;
     QFileSystemWatcher m_themeWatcher;
