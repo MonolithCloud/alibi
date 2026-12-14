@@ -1282,7 +1282,11 @@ void Backend::loadOmarchyTheme() {
                 brightForeground = value;
             else if (key == QStringLiteral("lighter_background"))
                 lighterBackground = value;
-            else if (key == QStringLiteral("color3"))
+            // Omarchy themes name their palette (yellow); terminal-style
+            // ones number it, where yellow is color3. The name wins.
+            else if (key == QStringLiteral("yellow"))
+                yellow = value;
+            else if (key == QStringLiteral("color3") && yellow.isEmpty())
                 yellow = value;
         }
     }

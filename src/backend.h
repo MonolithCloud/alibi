@@ -62,6 +62,8 @@ public:
     QString themeAccentForeground() const { return readableOn(m_themeAccent); }
     QString themeSelection() const { return m_themeSelection; }
     QString themePanelBackground() const { return m_themePanelBackground; }
+    // Alibi: the theme's yellow, for search marks; empty when it names none.
+    QString themeHighlight() const { return m_themeHighlight; }
     QString themeSelectionForeground() const { return m_themeSelectionForeground; }
     QString editorFont() const { return m_editorFont; }
     void setEditorFont(const QString &family);

@@ -1838,6 +1838,37 @@ private slots:
             QCOMPARE(nested.at(i).foreground().color().name(), QStringLiteral("#646464"));
     }
 
+    void marksSearchesInTheThemesYellow() {
+        QTemporaryDir homeDirectory;
+        QVERIFY(homeDirectory.isValid());
+        const QByteArray originalHome = qgetenv("HOME");
+        struct HomeRestorer {
+            QByteArray value;
+            ~HomeRestorer() { qputenv("HOME", value); }
+        } restoreHome{originalHome};
+        QVERIFY(qputenv("HOME", homeDirectory.path().toUtf8()));
+        const QString themeDirectory = homeDirectory.path()
+            + QStringLiteral("/.local/state/omarchy/current/theme");
+        QVERIFY(QDir().mkpath(themeDirectory));
+
+        Backend backend;
+        const auto highlightFor = [&](const QByteArray &palette) {
+            QFile colorsFile(themeDirectory + QStringLiteral("/colors.toml"));
+            if (!colorsFile.open(QIODevice::WriteOnly | QIODevice::Truncate | QIODevice::Text))
+                return QString();
+            colorsFile.write(palette);
+            colorsFile.close();
+            backend.setDarkMode(!backend.darkMode());
+            return backend.themeHighlight();
+        };
+        // Omarchy's named palette, as its themes write it, and the numbered
+        // one terminal themes use; the name wins when a theme has both.
+        QCOMPARE(highlightFor("yellow = \"#f9e2af\"\n"), QStringLiteral("#f9e2af"));
+        QCOMPARE(highlightFor("color3 = \"#e0af68\"\n"), QStringLiteral("#e0af68"));
+        QCOMPARE(highlightFor("color3 = \"#e0af68\"\nyellow = \"#f9e2af\"\n"), QStringLiteral("#f9e2af"));
+        QCOMPARE(highlightFor("accent = \"#89b4fa\"\n"), QString());
+    }
+
     void takesTheCodePanelFromTheTheme() {
         QTemporaryDir homeDirectory;
         QVERIFY(homeDirectory.isValid());
