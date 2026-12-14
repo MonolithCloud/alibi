@@ -86,6 +86,8 @@ Item {
         case "settings": return "M4 7h9M17 7h3M4 17h3M11 17h9" + circle(15, 7, 2) + circle(9, 17, 2)
         case "warning": return "M12 4l9 16H3zM12 10v4M12 16.5v1.5"
         case "down": return "M6 9l6 6 6-6"
+        case "sync": return "M19.5 9A8 8 0 0 0 5.2 7.5M4.5 15a8 8 0 0 0 14.3 1.5M5 3.5v4h4M19 20.5v-4h-4"
+        case "sync-off": return "M19.5 9A8 8 0 0 0 5.2 7.5M4.5 15a8 8 0 0 0 14.3 1.5M5 3.5v4h4M19 20.5v-4h-4M4 4l16 16"
         case "plus": return "M12 5v14M5 12h14"
         case "panel-left": return box(3, 4, 18, 16, r) + "M9 4v16"
         case "panel-right": return box(3, 4, 18, 16, r) + "M15 4v16"

@@ -12,6 +12,8 @@ FocusScope {
     id: root
     objectName: "vaultSidebar"
 
+    // The sync tool behind the vault, or null when there is none.
+    property var sync: null
     property var vault
     // The note in the editor, which the tree keeps selected.
     property string currentPath: ""
@@ -457,27 +459,59 @@ FocusScope {
         anchors.bottomMargin: 12
         spacing: 4
 
-        IconButton {
+        BareButton {
             objectName: "newFolderButton"
-            quiet: true
             glyph: "folder-new"
-            glyphSize: 13
-            implicitWidth: root.scaled(26)
-            implicitHeight: root.scaled(26)
             text: qsTr("New folder")
             enabled: root.vault && root.vault.problem === ""
             onClicked: root.newFolder()
         }
 
-        IconButton {
+        BareButton {
             objectName: "settingsButton"
-            quiet: true
             glyph: "settings"
-            glyphSize: 13
-            implicitWidth: root.scaled(26)
-            implicitHeight: root.scaled(26)
             text: qsTr("Settings") + " (Ctrl+,)"
             onClicked: root.settingsRequested()
+        }
+
+        // Whether the vault is in step with the other devices: quiet while
+        // it is, in the accent while syncing, yellow when something is
+        // wrong. The details are in its tooltip, and a click opens Settings.
+        BareButton {
+            id: syncButton
+            objectName: "syncStatus"
+            readonly property string syncState: root.sync ? root.sync.state : "off"
+            readonly property bool trouble: syncState === "error" || syncState === "unavailable"
+            visible: syncState !== "off"
+            glyph: syncState === "offline" || trouble ? "sync-off" : "sync"
+            tint: syncState === "syncing" ? theme.accent : trouble ? theme.yellow : "transparent"
+            onClicked: root.settingsRequested()
+            text: {
+                var lines = [];
+                switch (syncState) {
+                case "idle": lines.push(qsTr("Synced")); break;
+                case "syncing": lines.push(qsTr("Syncing…")); break;
+                case "offline":
+                    lines.push(root.sync.devices.length === 1 ? qsTr("%1 offline").arg(root.sync.devices[0])
+                                                              : qsTr("No device online"));
+                    break;
+                case "unavailable": lines.push(qsTr("Syncthing isn't running")); break;
+                case "error": lines.push(qsTr("Sync problem")); break;
+                }
+                if (!root.sync)
+                    return lines.join("\n");
+                for (var i = 0; i < root.sync.devices.length; ++i) {
+                    var name = root.sync.devices[i];
+                    lines.push(root.sync.devicesOnline.indexOf(name) >= 0
+                               ? qsTr("%1: connected").arg(name)
+                               : qsTr("%1: not connected").arg(name));
+                }
+                if (!isNaN(root.sync.lastSynced))
+                    lines.push(qsTr("Last in sync: %1").arg(root.sync.lastSynced.toLocaleString(Qt.locale(), Locale.ShortFormat)));
+                if (root.sync.problem !== "")
+                    lines.push(root.sync.problem);
+                return lines.join("\n");
+            }
         }
     }
 

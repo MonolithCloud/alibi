@@ -27,31 +27,6 @@ Rectangle {
     signal outlineToggleRequested()
     signal newNoteRequested()
 
-    // A glyph alone, a little dimmed, brightening under the pointer: the
-    // band's buttons stay out of the way of the tabs.
-    component BandButton: AbstractButton {
-        id: button
-        property string glyph
-        property real glyphSize: 17
-        implicitWidth: root.scaled(32)
-        implicitHeight: root.scaled(32)
-        focusPolicy: Qt.NoFocus
-        hoverEnabled: true
-        Accessible.name: text
-        background: null
-        contentItem: Item {
-            Glyph {
-                anchors.centerIn: parent
-                name: button.glyph
-                size: button.glyphSize
-                color: button.hovered ? theme.foreground : Qt.alpha(theme.secondaryForeground, 0.8)
-            }
-        }
-        UiToolTip {
-            visible: button.hovered && button.text.length > 0
-            text: button.text
-        }
-    }
 
     function scaled(pixels) {
         return Math.max(1, Math.round(pixels * theme.textScale));
@@ -68,7 +43,7 @@ Rectangle {
         color: Qt.alpha(theme.foreground, 0.12)
     }
 
-    BandButton {
+    BareButton {
         id: sidebarButton
         objectName: "sidebarToggle"
         anchors.left: parent.left
@@ -80,7 +55,7 @@ Rectangle {
         onClicked: root.sidebarToggleRequested()
     }
 
-    BandButton {
+    BareButton {
         id: outlineButton
         objectName: "outlineToggle"
         anchors.right: parent.right
@@ -112,7 +87,7 @@ Rectangle {
         footer: Item {
             width: newButton.width + root.scaled(8)
             height: ListView.view ? ListView.view.height : 0
-            BandButton {
+            BareButton {
                 id: newButton
                 objectName: "newNoteTab"
                 anchors.left: parent.left

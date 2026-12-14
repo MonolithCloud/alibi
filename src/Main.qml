@@ -969,6 +969,7 @@ ApplicationWindow {
             sourceComponent: VaultSidebar {
                 vault: win.vaultRef
                 currentPath: win.vaultRef.pathFor(backend.fileUrl)
+                sync: win.syncRef
                 prepareChange: win.settleOpenNote
                 onSettingsRequested: settingsPanel.open()
                 onOpenRequested: function(path, newTab) { win.openNote(path, newTab); }
@@ -1830,81 +1831,6 @@ ApplicationWindow {
             font.family: theme.fontFamily
             font.pixelSize: win.chromeSize(12)
         }
-
-        // Alibi: whether the vault is in step with the other devices. Quiet
-        // while all is well; the details are in its tooltip.
-        Row {
-            id: syncStatus
-            objectName: "syncStatus"
-            readonly property string syncState: win.syncRef ? win.syncRef.state : "off"
-            readonly property bool trouble: syncState === "error" || syncState === "unavailable"
-            anchors.right: wordCountLabel.visible ? wordCountLabel.left : parent.right
-            anchors.rightMargin: wordCountLabel.visible ? win.scaledSize(16) : 12 + win.outlineWidth
-            anchors.verticalCenter: wordCountLabel.verticalCenter
-            spacing: win.scaledSize(6)
-            visible: syncState !== "off"
-
-            Rectangle {
-                anchors.verticalCenter: parent.verticalCenter
-                width: win.scaledSize(7)
-                height: width
-                radius: width / 2
-                color: syncStatus.syncState === "syncing" ? backend.themeAccent
-                     : syncStatus.trouble ? theme.yellow
-                     : syncStatus.syncState === "idle" ? win.mutedColor
-                     : "transparent"
-                border.width: syncStatus.syncState === "offline" ? 1 : 0
-                border.color: win.mutedColor
-            }
-
-            Label {
-                objectName: "syncStatusText"
-                text: {
-                    switch (syncStatus.syncState) {
-                    case "idle": return qsTr("Synced");
-                    case "syncing": return qsTr("Syncing…");
-                    case "offline":
-                        return win.syncRef.devices.length === 1
-                            ? qsTr("%1 offline").arg(win.syncRef.devices[0])
-                            : qsTr("No device online");
-                    case "unavailable": return qsTr("Syncthing isn't running");
-                    case "error": return qsTr("Sync problem");
-                    }
-                    return "";
-                }
-                color: syncStatus.trouble ? theme.yellow : win.mutedColor
-                font.family: theme.fontFamily
-                font.pixelSize: win.chromeSize(12)
-
-                MouseArea {
-                    id: syncHover
-                    anchors.fill: parent
-                    hoverEnabled: true
-                }
-
-                ToolTip {
-                    visible: syncHover.containsMouse
-                    delay: 300
-                    text: {
-                        if (!win.syncRef)
-                            return "";
-                        var lines = [];
-                        for (var i = 0; i < win.syncRef.devices.length; ++i) {
-                            var name = win.syncRef.devices[i];
-                            lines.push(win.syncRef.devicesOnline.indexOf(name) >= 0
-                                       ? qsTr("%1: connected").arg(name)
-                                       : qsTr("%1: not connected").arg(name));
-                        }
-                        if (!isNaN(win.syncRef.lastSynced))
-                            lines.push(qsTr("Last in sync: %1").arg(win.syncRef.lastSynced.toLocaleString(Qt.locale(), Locale.ShortFormat)));
-                        if (win.syncRef.problem !== "")
-                            lines.push(win.syncRef.problem);
-                        return lines.join("\n");
-                    }
-                }
-            }
-        }
-
 
         Pane {
             anchors.top: parent.top
