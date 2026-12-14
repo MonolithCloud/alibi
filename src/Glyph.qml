@@ -86,6 +86,7 @@ Item {
         case "settings": return "M4 7h9M17 7h3M4 17h3M11 17h9" + circle(15, 7, 2) + circle(9, 17, 2)
         case "warning": return "M12 4l9 16H3zM12 10v4M12 16.5v1.5"
         case "down": return "M6 9l6 6 6-6"
+        case "plus": return "M12 5v14M5 12h14"
         case "panel-left": return box(3, 4, 18, 16, r) + "M9 4v16"
         case "panel-right": return box(3, 4, 18, 16, r) + "M15 4v16"
         case "folder": return folderBox()

@@ -2,9 +2,11 @@ import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
 
-// The open notes as tabs along the top of the page, in the band Folio keeps
+// The open notes as tabs along the top of the window, in the band Folio keeps
 // for its path: the note in front in bright text over an accent line, the
-// rest quieter until the pointer is on them.
+// rest quieter until the pointer is on them. A + after the last tab starts a
+// note, as a browser's starts a tab, and the band's ends open and close the
+// panels on either side.
 Rectangle {
     id: root
     objectName: "noteTabs"
@@ -23,6 +25,33 @@ Rectangle {
     signal closeRequested(int index)
     signal sidebarToggleRequested()
     signal outlineToggleRequested()
+    signal newNoteRequested()
+
+    // A glyph alone, a little dimmed, brightening under the pointer: the
+    // band's buttons stay out of the way of the tabs.
+    component BandButton: AbstractButton {
+        id: button
+        property string glyph
+        property real glyphSize: 17
+        implicitWidth: root.scaled(32)
+        implicitHeight: root.scaled(32)
+        focusPolicy: Qt.NoFocus
+        hoverEnabled: true
+        Accessible.name: text
+        background: null
+        contentItem: Item {
+            Glyph {
+                anchors.centerIn: parent
+                name: button.glyph
+                size: button.glyphSize
+                color: button.hovered ? theme.foreground : Qt.alpha(theme.secondaryForeground, 0.8)
+            }
+        }
+        UiToolTip {
+            visible: button.hovered && button.text.length > 0
+            text: button.text
+        }
+    }
 
     function scaled(pixels) {
         return Math.max(1, Math.round(pixels * theme.textScale));
@@ -39,32 +68,26 @@ Rectangle {
         color: Qt.alpha(theme.foreground, 0.12)
     }
 
-    IconButton {
+    BandButton {
         id: sidebarButton
         objectName: "sidebarToggle"
         anchors.left: parent.left
-        anchors.leftMargin: 6
+        anchors.leftMargin: 10
         anchors.verticalCenter: parent.verticalCenter
         visible: root.sidebarAvailable
         glyph: "panel-left"
-        glyphSize: 17
-        quiet: !root.sidebarShown
-        active: root.sidebarShown
         text: root.sidebarShown ? qsTr("Hide notes") + " (Ctrl+\\)" : qsTr("Show notes") + " (Ctrl+\\)"
         onClicked: root.sidebarToggleRequested()
     }
 
-    IconButton {
+    BandButton {
         id: outlineButton
         objectName: "outlineToggle"
         anchors.right: parent.right
-        anchors.rightMargin: 6
+        anchors.rightMargin: 10
         anchors.verticalCenter: parent.verticalCenter
         visible: root.outlineAvailable
         glyph: "panel-right"
-        glyphSize: 17
-        quiet: !root.outlineShown
-        active: root.outlineShown
         text: root.outlineShown ? qsTr("Hide outline") + " (Ctrl+Shift+O)" : qsTr("Show outline") + " (Ctrl+Shift+O)"
         onClicked: root.outlineToggleRequested()
     }
@@ -84,6 +107,23 @@ Rectangle {
         model: root.tabs
         currentIndex: root.tabs ? root.tabs.current : -1
         highlightMoveDuration: 0
+
+        footer: Item {
+            width: newButton.width + root.scaled(8)
+            height: ListView.view ? ListView.view.height : 0
+            BandButton {
+                id: newButton
+                objectName: "newNoteTab"
+                anchors.left: parent.left
+                anchors.leftMargin: root.scaled(4)
+                anchors.verticalCenter: parent.verticalCenter
+                glyph: "plus"
+                glyphSize: 15
+                text: qsTr("New note") + " (Ctrl+N)"
+                onClicked: root.newNoteRequested()
+            }
+        }
+
         // The tab in front is always in view, however many are open.
         onCurrentIndexChanged: if (currentIndex >= 0) positionViewAtIndex(currentIndex, ListView.Contain)
 

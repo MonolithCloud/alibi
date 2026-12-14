@@ -15,8 +15,6 @@ FocusScope {
     property var vault
     // The note in the editor, which the tree keeps selected.
     property string currentPath: ""
-    // As tall as the tab strip beside it, so the two read as one band.
-    property int headerHeight: Math.round(48 * theme.textScale)
 
     // newTab: Ctrl+click, a middle click or Ctrl+Enter, as in a browser.
     signal openRequested(string path, bool newTab)
@@ -135,62 +133,6 @@ FocusScope {
         anchors.fill: parent
         spacing: 0
 
-        // The vault's name where Folio shows the folder it is in, and the
-        // buttons that act on it.
-        RowLayout {
-            Layout.fillWidth: true
-            Layout.preferredHeight: root.headerHeight
-            Layout.leftMargin: 26
-            Layout.rightMargin: 12
-            spacing: 2
-
-            UiText {
-                objectName: "vaultName"
-                Layout.fillWidth: true
-                text: root.vault ? root.vault.path.split("/").pop() : ""
-                color: theme.brightForeground
-                size: 14
-                font.weight: Font.DemiBold
-                elide: Text.ElideRight
-            }
-
-            IconButton {
-                objectName: "newNoteButton"
-                glyph: "note-new"
-                glyphSize: 17
-                quiet: true
-                text: qsTr("New note")
-                enabled: root.vault && root.vault.problem === ""
-                onClicked: root.newNote()
-            }
-
-            IconButton {
-                objectName: "newFolderButton"
-                glyph: "folder-new"
-                glyphSize: 17
-                quiet: true
-                text: qsTr("New folder")
-                enabled: root.vault && root.vault.problem === ""
-                onClicked: root.newFolder()
-            }
-
-            IconButton {
-                objectName: "settingsButton"
-                glyph: "settings"
-                glyphSize: 17
-                quiet: true
-                text: qsTr("Settings")
-                onClicked: root.settingsRequested()
-            }
-        }
-
-        // The line under the header, level with the one under the tabs.
-        Rectangle {
-            Layout.fillWidth: true
-            Layout.preferredHeight: 1
-            color: Qt.alpha(theme.foreground, 0.12)
-        }
-
         Item {
             Layout.fillWidth: true
             Layout.fillHeight: true
@@ -208,7 +150,7 @@ FocusScope {
                 objectName: "vaultTree"
                 anchors.fill: parent
                 anchors.topMargin: 12
-                anchors.bottomMargin: root.scaled(36)
+                anchors.bottomMargin: panelFooter.height + 24
                 clip: true
                 model: root.vault
                 currentIndex: -1
@@ -497,6 +439,51 @@ FocusScope {
                 step = Math.max(2, (y - tree.height + edge) / 3);
             if (step !== 0)
                 tree.contentY = Math.max(0, Math.min(tree.contentHeight - tree.height, tree.contentY + step));
+        }
+    }
+
+    // Rows scrolling off the bottom fade out above the footer, as Folio's do.
+    Rectangle {
+        anchors.left: parent.left
+        anchors.right: parent.right
+        anchors.bottom: panelFooter.top
+        height: root.scaled(24)
+        gradient: Gradient {
+            GradientStop { position: 0; color: Qt.alpha(theme.background, 0) }
+            GradientStop { position: 1; color: theme.background }
+        }
+    }
+
+    // The panel's own buttons, small and quiet along its foot, where Folio
+    // keeps its view buttons.
+    Row {
+        id: panelFooter
+        anchors.horizontalCenter: parent.horizontalCenter
+        anchors.bottom: parent.bottom
+        anchors.bottomMargin: 12
+        spacing: 4
+
+        IconButton {
+            objectName: "newFolderButton"
+            quiet: true
+            glyph: "folder-new"
+            glyphSize: 13
+            implicitWidth: root.scaled(26)
+            implicitHeight: root.scaled(26)
+            text: qsTr("New folder")
+            enabled: root.vault && root.vault.problem === ""
+            onClicked: root.newFolder()
+        }
+
+        IconButton {
+            objectName: "settingsButton"
+            quiet: true
+            glyph: "settings"
+            glyphSize: 13
+            implicitWidth: root.scaled(26)
+            implicitHeight: root.scaled(26)
+            text: qsTr("Settings") + " (Ctrl+,)"
+            onClicked: root.settingsRequested()
         }
     }
 

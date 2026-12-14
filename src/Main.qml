@@ -961,13 +961,14 @@ ApplicationWindow {
             anchors.left: parent.left
             anchors.top: parent.top
             anchors.bottom: parent.bottom
+            // Under the band, which runs the whole width of the window.
+            anchors.topMargin: win.tabBarHeight
             width: win.sidebarWidth
             visible: win.sidebarOpen
             active: win.vaultRef !== null
             sourceComponent: VaultSidebar {
                 vault: win.vaultRef
                 currentPath: win.vaultRef.pathFor(backend.fileUrl)
-                headerHeight: win.bandHeight
                 prepareChange: win.settleOpenNote
                 onSettingsRequested: settingsPanel.open()
                 onOpenRequested: function(path, newTab) { win.openNote(path, newTab); }
@@ -982,7 +983,6 @@ ApplicationWindow {
             anchors.left: parent.left
             anchors.right: parent.right
             anchors.top: parent.top
-            anchors.leftMargin: win.sidebarWidth
             height: win.tabBarHeight
             visible: win.tabbed
             tabs: win.tabsRef
@@ -993,6 +993,7 @@ ApplicationWindow {
             outlineShown: win.outlineShown
             onSidebarToggleRequested: win.toggleSidebar()
             onOutlineToggleRequested: win.toggleOutline()
+            onNewNoteRequested: win.newNote()
             onSelected: function(index) { win.showTab(index); }
             onCloseRequested: function(index) { win.closeTab(index); }
         }
@@ -1004,6 +1005,7 @@ ApplicationWindow {
             // Over the page's margin, clear of the tree's scroll bar.
             border: win.mirrored ? 6 : 2
             x: (win.mirrored ? win.width - win.sidebarWidth : win.sidebarWidth) - border
+            anchors.topMargin: win.tabBarHeight
             visible: win.sidebarWidth > 0
             onMoved: function(delta) {
                 win.sidebarChosen = Math.max(win.chromeSize(200), Math.min(win.chromeSize(600),
