@@ -24,6 +24,7 @@ class Backend : public QObject {
     Q_PROPERTY(QString fileName READ fileName NOTIFY fileUrlChanged)
     Q_PROPERTY(bool modified READ modified NOTIFY modifiedChanged)
     Q_PROPERTY(QString status READ status NOTIFY statusChanged)
+    Q_PROPERTY(bool statusProblem READ statusProblem NOTIFY statusChanged)
     Q_PROPERTY(int wordCount READ wordCount NOTIFY wordCountChanged)
     Q_PROPERTY(bool darkMode READ darkMode WRITE setDarkMode NOTIFY darkModeChanged)
     Q_PROPERTY(qreal textScale READ textScale NOTIFY textScaleChanged)
@@ -34,6 +35,11 @@ class Backend : public QObject {
     Q_PROPERTY(QString themeSelection READ themeSelection NOTIFY themeColorsChanged)
     Q_PROPERTY(QString themeSelectionForeground READ themeSelectionForeground NOTIFY themeColorsChanged)
     Q_PROPERTY(QString themePanelBackground READ themePanelBackground NOTIFY themeColorsChanged)
+    // Alibi: dimmed text, the lines between panels, and warning and danger.
+    Q_PROPERTY(QString themeMuted READ themeMuted NOTIFY themeColorsChanged)
+    Q_PROPERTY(QString themeBorder READ themeBorder NOTIFY themeColorsChanged)
+    Q_PROPERTY(QString themeWarning READ themeWarning NOTIFY themeColorsChanged)
+    Q_PROPERTY(QString themeDanger READ themeDanger NOTIFY themeColorsChanged)
     Q_PROPERTY(QString editorFont READ editorFont WRITE setEditorFont NOTIFY editorFontChanged)
     Q_PROPERTY(QStringList availableFonts READ availableFonts CONSTANT)
 
@@ -48,6 +54,7 @@ public:
 
     bool modified() const { return m_modified; }
     QString status() const { return m_status; }
+    bool statusProblem() const { return m_statusProblem; }
     int wordCount() const { return m_wordCount; }
     bool darkMode() const { return m_darkMode; }
     void setDarkMode(bool darkMode);
@@ -61,6 +68,10 @@ public:
     QString themeSelection() const { return m_themeSelection; }
     QString themePanelBackground() const { return m_themePanelBackground; }
     QString themeSelectionForeground() const { return m_themeSelectionForeground; }
+    QString themeMuted() const { return m_themeMuted; }
+    QString themeBorder() const { return m_themeBorder; }
+    QString themeWarning() const { return m_themeWarning; }
+    QString themeDanger() const { return m_themeDanger; }
     QString editorFont() const { return m_editorFont; }
     void setEditorFont(const QString &family);
     QStringList availableFonts() const;
@@ -83,6 +94,7 @@ public:
     Q_INVOKABLE void saveAsDialog();
     Q_INVOKABLE void saveAs(const QUrl &url);
     Q_INVOKABLE void setStatus(const QString &status);
+    Q_INVOKABLE void setProblemStatus(const QString &status);
     Q_INVOKABLE void discardRecovery();
     Q_INVOKABLE void reloadFromDisk();
     Q_INVOKABLE void keepExternalVersion();
@@ -170,12 +182,14 @@ private:
     void unwatchFiles();
     void watchCurrentFile();
     void checkWatchedFile();
+    void setStatusLine(const QString &status, bool problem);
     void loadOmarchyTheme();
     void watchOmarchyTheme();
 
     QUrl m_fileUrl;
     bool m_modified = false;
     QString m_status;
+    bool m_statusProblem = false;
     int m_wordCount = 0;
     bool m_darkMode = true;
     // The desktop's light/dark setting, used when the Omarchy theme names none.
@@ -216,6 +230,10 @@ private:
     QString m_themeSelection;
     QString m_themePanelBackground;
     QString m_themeSelectionForeground;
+    QString m_themeMuted;
+    QString m_themeBorder;
+    QString m_themeWarning;
+    QString m_themeDanger;
     QString m_editorFont;
     QFileSystemWatcher m_themeWatcher;
     QTimer m_themeReloadTimer;

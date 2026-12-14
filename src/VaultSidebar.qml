@@ -22,8 +22,16 @@ FocusScope {
     property color accentTextColor: "white"
     property color selectionFill: "#186a9a"
     property color selectionTextColor: "#eeeeee"
-    // A conflict copy stands out in a warm colour that reads on any theme.
+    // The lines between the panels, from the theme.
+    property color borderColor: "#333333"
+    // A conflict copy stands out in the theme's warning colour.
     property color warningColor: "#d79921"
+    // Moving to the trash is the one red button.
+    property color dangerColor: "#e06c75"
+    // The font around the page: Omarchy's own, which `omarchy font set` picks.
+    property string uiFont: "monospace"
+    // As tall as the tab strip beside it, so the two read as one band.
+    property int headerHeight: scaled(36)
 
     // newTab: Ctrl+click, a middle click or Ctrl+Enter, as in a browser.
     signal openRequested(string path, bool newTab)
@@ -31,6 +39,7 @@ FocusScope {
     signal renamed(string oldPath, string newPath)
     signal trashed(string path)
     signal doneWithKeyboard()
+    signal settingsRequested()
 
     // Asked before a rename or a removal, so the open note's unsaved words
     // are written to the file that is about to move. False stops the change.
@@ -110,7 +119,7 @@ FocusScope {
 
     Rectangle {
         anchors.fill: parent
-        color: root.panelColor
+        color: root.pageColor
     }
 
     ColumnLayout {
@@ -119,16 +128,18 @@ FocusScope {
 
         RowLayout {
             Layout.fillWidth: true
-            Layout.preferredHeight: root.scaled(40)
+            Layout.preferredHeight: root.headerHeight
             Layout.leftMargin: root.scaled(14)
             Layout.rightMargin: root.scaled(10)
-            spacing: root.scaled(14)
+            spacing: root.scaled(10)
 
             Label {
+                objectName: "vaultName"
                 Layout.fillWidth: true
                 text: root.vault ? root.vault.path.split("/").pop() : ""
-                color: root.mutedColor
-                font.pixelSize: root.scaled(12)
+                color: root.accentColor
+                font.family: root.uiFont
+                font.pixelSize: root.scaled(13)
                 font.bold: true
                 elide: Text.ElideRight
             }
@@ -136,11 +147,14 @@ FocusScope {
             VaultIconButton {
                 objectName: "newNoteButton"
                 iconName: "note"
-                size: root.scaled(15)
+                size: root.scaled(16)
                 iconColor: root.mutedColor
+                hoverColor: root.accentColor
+                uiFont: root.uiFont
                 tooltip: qsTr("New note")
                 tooltipColor: root.pageColor
                 tooltipTextColor: root.textColor
+                tooltipBorderColor: root.accentColor
                 enabled: root.vault && root.vault.problem === ""
                 onClicked: root.newNote()
             }
@@ -148,14 +162,38 @@ FocusScope {
             VaultIconButton {
                 objectName: "newFolderButton"
                 iconName: "folder"
-                size: root.scaled(15)
+                size: root.scaled(16)
                 iconColor: root.mutedColor
+                hoverColor: root.accentColor
+                uiFont: root.uiFont
                 tooltip: qsTr("New folder")
                 tooltipColor: root.pageColor
                 tooltipTextColor: root.textColor
+                tooltipBorderColor: root.accentColor
                 enabled: root.vault && root.vault.problem === ""
                 onClicked: root.newFolder()
             }
+
+            VaultIconButton {
+                objectName: "settingsButton"
+                iconName: "settings"
+                size: root.scaled(16)
+                iconColor: root.mutedColor
+                hoverColor: root.accentColor
+                uiFont: root.uiFont
+                tooltip: qsTr("Settings")
+                tooltipColor: root.pageColor
+                tooltipTextColor: root.textColor
+                tooltipBorderColor: root.accentColor
+                onClicked: root.settingsRequested()
+            }
+        }
+
+        // The line under the header, level with the one under the tabs.
+        Rectangle {
+            Layout.fillWidth: true
+            Layout.preferredHeight: 1
+            color: root.borderColor
         }
 
         Item {
@@ -166,6 +204,7 @@ FocusScope {
                 id: tree
                 objectName: "vaultTree"
                 anchors.fill: parent
+                anchors.topMargin: root.scaled(6)
                 anchors.bottomMargin: root.scaled(36)
                 clip: true
                 model: root.vault
@@ -208,38 +247,60 @@ FocusScope {
 
                     readonly property bool open: path === root.currentPath
                     readonly property bool selected: ListView.isCurrentItem && tree.activeFocus
+                    readonly property bool conflict: conflictOf !== ""
 
                     width: ListView.view.width
-                    height: root.scaled(30)
+                    height: root.scaled(28)
+                    // No grey: the keyboard's row takes the theme's selection,
+                    // and the pointer a touch of the accent.
                     color: selected ? root.selectionFill
-                         : open ? Qt.rgba(root.textColor.r, root.textColor.g, root.textColor.b, 0.08)
+                         : rowHover.hovered ? Qt.rgba(root.accentColor.r, root.accentColor.g, root.accentColor.b, 0.1)
                          : "transparent"
+
+                    HoverHandler { id: rowHover }
+
+                    // The note in the editor, marked along the left edge.
+                    Rectangle {
+                        anchors.left: parent.left
+                        anchors.top: parent.top
+                        anchors.bottom: parent.bottom
+                        width: root.scaled(2)
+                        visible: row.open
+                        color: root.accentColor
+                    }
 
                     RowLayout {
                         anchors.fill: parent
-                        anchors.leftMargin: root.scaled(10) + row.depth * root.scaled(16)
+                        anchors.leftMargin: root.scaled(14) + row.depth * root.scaled(16)
                         anchors.rightMargin: root.scaled(10)
-                        spacing: root.scaled(6)
+                        spacing: root.scaled(8)
 
-                        // Folders open and close on their arrow; notes line up beside it.
+                        // A folder shows whether it is open by its icon.
                         Label {
-                            Layout.preferredWidth: root.scaled(12)
-                            text: row.folder ? (row.expanded ? "▾" : "▸") : (row.conflictOf !== "" ? "↳" : "")
-                            color: row.conflictOf !== "" ? root.warningColor : root.mutedColor
-                            font.pixelSize: root.scaled(row.folder ? 15 : 13)
+                            Layout.preferredWidth: root.scaled(16)
+                            horizontalAlignment: Text.AlignHCenter
+                            text: row.folder ? (row.expanded ? "\u{F0770}" : "\u{F024B}")
+                                : row.conflict ? "\u{F002A}" : "\u{F09EE}"
+                            color: row.selected ? root.selectionTextColor
+                                 : row.conflict ? root.warningColor
+                                 : row.folder || row.open ? root.accentColor
+                                 : root.mutedColor
+                            font.family: root.uiFont
+                            font.pixelSize: root.scaled(15)
                         }
 
                         Label {
                             Layout.fillWidth: true
-                            text: row.conflictOf !== ""
+                            text: row.conflict
                                 ? qsTr("Other version, %1").arg(row.modified.toLocaleString(Qt.locale(), Locale.ShortFormat))
                                 : root.displayName(row.name, row.folder)
                             color: row.selected ? root.selectionTextColor
-                                 : row.conflictOf !== "" ? root.warningColor
+                                 : row.conflict ? root.warningColor
+                                 : row.open ? root.accentColor
                                  : root.textColor
-                            opacity: row.open || row.selected ? 1 : 0.85
+                            font.family: root.uiFont
                             font.pixelSize: root.scaled(13)
-                            font.bold: row.open
+                            font.bold: row.open || row.folder
                             elide: Text.ElideRight
                         }
 
@@ -247,8 +308,9 @@ FocusScope {
                         // copies are scrolled out of view.
                         Label {
                             visible: row.conflicts > 0
-                            text: "⚠ " + row.conflicts
+                            text: "\u{F002A} " + row.conflicts
                             color: root.warningColor
+                            font.family: root.uiFont
                             font.pixelSize: root.scaled(12)
                         }
                     }
@@ -276,6 +338,7 @@ FocusScope {
                     horizontalAlignment: Text.AlignHCenter
                     wrapMode: Text.Wrap
                     color: root.mutedColor
+                    font.family: root.uiFont
                     font.pixelSize: root.scaled(13)
                     text: !root.vault ? ""
                         : root.vault.problem === "missing" ? qsTr("The vault folder %1 doesn't exist.").arg(root.vault.path)
@@ -304,11 +367,19 @@ FocusScope {
         anchors.top: parent.top
         anchors.bottom: parent.bottom
         width: 1
-        color: Qt.rgba(root.textColor.r, root.textColor.g, root.textColor.b, 0.08)
+        color: root.borderColor
     }
 
     Menu {
         id: contextMenu
+        font.family: root.uiFont
+        font.pixelSize: root.scaled(13)
+        background: Rectangle {
+            implicitWidth: root.scaled(200)
+            color: root.pageColor
+            border.color: root.accentColor
+            border.width: root.scaled(2)
+        }
         MenuItem {
             text: qsTr("Open in new tab")
             enabled: !root.selected.folder
@@ -328,10 +399,11 @@ FocusScope {
         padding: root.scaled(20)
         topPadding: root.scaled(8)
         Material.roundedScale: Material.ExtraSmallScale
+        // Omarchy's menus and notifications: the page with an accent edge.
         background: Rectangle {
-            color: root.panelColor
-            border.color: Qt.rgba(root.textColor.r, root.textColor.g, root.textColor.b, 0.15)
-            radius: 4
+            color: root.pageColor
+            border.color: root.accentColor
+            border.width: root.scaled(2)
         }
         onClosed: root.focusTree()
     }
@@ -444,11 +516,11 @@ FocusScope {
                     id: trashButton
                     text: qsTr("Move to trash")
                     highlighted: true
-                    Material.accent: root.accentColor
+                    Material.accent: root.dangerColor
                     contentItem: Label {
                         text: trashButton.text
                         font: trashButton.font
-                        color: root.accentTextColor
+                        color: root.pageColor
                         horizontalAlignment: Text.AlignHCenter
                         verticalAlignment: Text.AlignVCenter
                     }

@@ -55,9 +55,11 @@ Dialog {
         color: Qt.rgba(root.pageColor.r, root.pageColor.g, root.pageColor.b, 0.8)
     }
 
+    // Alibi: the theme's page with an accent edge, as Omarchy's menus are.
     background: Rectangle {
-        color: root.darkMode ? "#1a1a1a" : "#ffffff"
-        border.color: root.darkMode ? "#343434" : "#d8d8d8"
+        color: root.pageColor
+        border.color: root.activeButtonColor
+        border.width: 2
         radius: 0
     }
 

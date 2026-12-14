@@ -2,8 +2,8 @@ import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
 
-// The open notes as tabs along the top of the page. The tab in front takes
-// the page's colour, so it reads as part of it; the rest sit on the panel.
+// The open notes as tabs along the top of the page, on the page's own colour.
+// The tab in front is underlined in the accent; the rest step back.
 Rectangle {
     id: root
     objectName: "noteTabs"
@@ -16,6 +16,9 @@ Rectangle {
     property color panelColor: "#181818"
     property color textColor: "#eeeeee"
     property color mutedColor: "#909191"
+    property color accentColor: "#5584aa"
+    property color borderColor: "#333333"
+    property string uiFont: "monospace"
 
     signal selected(int index)
     signal closeRequested(int index)
@@ -24,7 +27,16 @@ Rectangle {
         return Math.max(1, Math.round(pixels * root.textScale));
     }
 
-    color: panelColor
+    color: pageColor
+
+    // The line under the whole strip, level with the sidebar's header line.
+    Rectangle {
+        anchors.left: parent.left
+        anchors.right: parent.right
+        anchors.bottom: parent.bottom
+        height: 1
+        color: root.borderColor
+    }
 
     ListView {
         id: strip
@@ -50,9 +62,17 @@ Rectangle {
             width: Math.min(root.scaled(220), Math.max(root.scaled(110),
                             titleLabel.implicitWidth + root.scaled(48)))
             height: ListView.view.height
-            color: front ? root.pageColor
-                 : hovered ? Qt.rgba(root.textColor.r, root.textColor.g, root.textColor.b, 0.05)
-                 : "transparent"
+            color: "transparent"
+
+            // The tab in front, underlined in the accent over the strip's line.
+            Rectangle {
+                anchors.left: parent.left
+                anchors.right: parent.right
+                anchors.bottom: parent.bottom
+                height: root.scaled(2)
+                visible: tab.front
+                color: root.accentColor
+            }
 
             HoverHandler { id: hover }
 
@@ -79,9 +99,10 @@ Rectangle {
                     id: titleLabel
                     Layout.fillWidth: true
                     text: tab.title
-                    color: root.textColor
-                    opacity: tab.front ? 1 : 0.6
+                    color: tab.front || tab.hovered ? root.textColor : root.mutedColor
+                    font.family: root.uiFont
                     font.pixelSize: root.scaled(13)
+                    font.bold: tab.front
                     elide: Text.ElideRight
                 }
 
@@ -91,10 +112,13 @@ Rectangle {
                     objectName: "closeTab"
                     Layout.preferredWidth: root.scaled(16)
                     horizontalAlignment: Text.AlignHCenter
-                    text: tab.front && root.modified && !closeHover.hovered ? "●" : "×"
+                    text: tab.front && root.modified && !closeHover.hovered ? "●" : "\u{F0156}"
                     visible: tab.front || tab.hovered
-                    color: closeHover.hovered ? root.textColor : root.mutedColor
-                    font.pixelSize: root.scaled(tab.front && root.modified && !closeHover.hovered ? 9 : 16)
+                    color: closeHover.hovered ? root.accentColor
+                         : tab.front && root.modified ? root.accentColor
+                         : root.mutedColor
+                    font.family: root.uiFont
+                    font.pixelSize: root.scaled(tab.front && root.modified && !closeHover.hovered ? 9 : 14)
 
                     MouseArea {
                         id: closeHover
@@ -114,7 +138,7 @@ Rectangle {
                 width: 1
                 height: parent.height * 0.5
                 visible: !tab.front && tab.index + 1 !== strip.currentIndex
-                color: Qt.rgba(root.textColor.r, root.textColor.g, root.textColor.b, 0.1)
+                color: root.borderColor
             }
         }
     }

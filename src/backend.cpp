@@ -85,6 +85,20 @@ QColor blend(const QColor &from, const QColor &to, qreal amount) {
                             from.blueF() + (to.blueF() - from.blueF()) * amount);
 }
 
+// WCAG's contrast ratio, from 1 (the same) to 21 (black on white).
+qreal contrastRatio(const QColor &a, const QColor &b) {
+    const auto luminance = [](const QColor &color) {
+        const auto channel = [](qreal value) {
+            return value <= 0.03928 ? value / 12.92 : std::pow((value + 0.055) / 1.055, 2.4);
+        };
+        return 0.2126 * channel(color.redF()) + 0.7152 * channel(color.greenF())
+            + 0.0722 * channel(color.blueF());
+    };
+    const qreal first = luminance(a);
+    const qreal second = luminance(b);
+    return (qMax(first, second) + 0.05) / (qMin(first, second) + 0.05);
+}
+
 struct DecodedFile {
     QByteArray contents;
     QString text;
@@ -334,7 +348,7 @@ void Backend::setTextZoom(qreal zoom) {
 void Backend::attachDocument(QObject *textDocument) {
     auto *quickDocument = qobject_cast<QQuickTextDocument *>(textDocument);
     if (!quickDocument || !quickDocument->textDocument()) {
-        setStatus(tr("Could not attach the Markdown renderer."));
+        setProblemStatus(tr("Could not attach the Markdown renderer."));
         return;
     }
 
@@ -387,20 +401,20 @@ QString Backend::suggestedOpenDirectory() const {
 
 void Backend::open(const QUrl &url) {
     if (!url.isLocalFile()) {
-        setStatus(tr("Only local files can be opened."));
+        setProblemStatus(tr("Only local files can be opened."));
         return;
     }
 
     const QString targetName = QFileInfo(url.toLocalFile()).fileName();
     QFile file(url.toLocalFile());
     if (!file.open(QIODevice::ReadOnly)) {
-        setStatus(tr("Could not open %1.").arg(targetName));
+        setProblemStatus(tr("Could not open %1.").arg(targetName));
         return;
     }
 
     const QByteArray raw = file.readAll();
     if (file.error() != QFileDevice::NoError) {
-        setStatus(tr("Could not open %1.").arg(targetName));
+        setProblemStatus(tr("Could not open %1.").arg(targetName));
         return;
     }
     const DecodedFile decoded = decodeFileContents(raw);
@@ -418,7 +432,7 @@ void Backend::open(const QUrl &url) {
         // Saving writes UTF-8 with plain line endings, which would change
         // bytes this file holds. Leave that to an explicit save.
         suspendAutoSave();
-        setStatus(tr("Opened %1. Auto-save is off to keep its encoding and line endings.")
+        setProblemStatus(tr("Opened %1. Auto-save is off to keep its encoding and line endings.")
                       .arg(fileName()));
     }
 }
@@ -459,7 +473,7 @@ void Backend::openOrStartFile(const QUrl &requestedUrl) {
         ? QUrl::fromLocalFile(info.absoluteFilePath()) : requestedUrl;
     if (m_modified) {
         // A recovered draft fills this window; opening over it would lose it.
-        setStatus(tr("Recovered unsaved changes; %1 was not opened.")
+        setProblemStatus(tr("Recovered unsaved changes; %1 was not opened.")
                       .arg(info.fileName()));
         return;
     }
@@ -523,7 +537,7 @@ QFont Backend::printFont(const QFont &editorFont, qreal screenDpi) {
 
 void Backend::printDocument() {
     if (!m_document) {
-        setStatus(tr("There is no document to print."));
+        setProblemStatus(tr("There is no document to print."));
         return;
     }
 
@@ -549,7 +563,7 @@ void Backend::newWindow() {
     const bool started = QProcess::startDetached(QCoreApplication::applicationFilePath(),
                                                  QStringList());
     if (!started)
-        setStatus(tr("Could not open a new window."));
+        setProblemStatus(tr("Could not open a new window."));
 }
 
 void Backend::copyAsHtml() {
@@ -917,7 +931,7 @@ void Backend::documentFontChanged() {
 
 void Backend::loadDocumentText(const QString &text) {
     if (!m_document) {
-        setStatus(tr("Could not attach the Markdown renderer."));
+        setProblemStatus(tr("Could not attach the Markdown renderer."));
         return;
     }
 
@@ -962,16 +976,27 @@ void Backend::setModified(bool modified) {
 }
 
 void Backend::setStatus(const QString &status) {
-    if (m_status == status)
+    setStatusLine(status, false);
+}
+
+// Alibi: a problem stays in the footer until something replaces it, where
+// news like "Saved" fades after a moment.
+void Backend::setProblemStatus(const QString &status) {
+    setStatusLine(status, true);
+}
+
+void Backend::setStatusLine(const QString &status, bool problem) {
+    if (m_status == status && m_statusProblem == problem)
         return;
 
     m_status = status;
+    m_statusProblem = problem;
     emit statusChanged();
 }
 
 void Backend::saveTo(const QUrl &url) {
     if (!url.isLocalFile()) {
-        setStatus(tr("Only local files can be saved."));
+        setProblemStatus(tr("Only local files can be saved."));
         emit saveFailed();
         return;
     }
@@ -982,7 +1007,7 @@ void Backend::saveTo(const QUrl &url) {
     // may be written in, write the file in place rather than fail.
     file.setDirectWriteFallback(true);
     if (!file.open(QIODevice::WriteOnly | QIODevice::Text)) {
-        setStatus(tr("Could not save %1.").arg(targetName));
+        setProblemStatus(tr("Could not save %1.").arg(targetName));
         emit saveFailed();
         return;
     }
@@ -999,7 +1024,7 @@ void Backend::saveTo(const QUrl &url) {
     // returning false (and leaving the original untouched) on any write error.
     if (!file.commit()) {
         watchCurrentFile();
-        setStatus(tr("Could not write %1.").arg(targetName));
+        setProblemStatus(tr("Could not write %1.").arg(targetName));
         emit saveFailed();
         return;
     }
@@ -1244,6 +1269,11 @@ void Backend::loadOmarchyTheme() {
     QString selectionForeground;
     QString brightForeground;
     QString lighterBackground;
+    // Alibi: the rest of the palette its panels are drawn in.
+    QString darkForeground;
+    QString muted;
+    QString yellow;
+    QString red;
     QFile file(colorsPath);
     if (file.open(QIODevice::ReadOnly | QIODevice::Text)) {
         QTextStream in(&file);
@@ -1277,13 +1307,22 @@ void Backend::loadOmarchyTheme() {
                 brightForeground = value;
             else if (key == QStringLiteral("lighter_background"))
                 lighterBackground = value;
+            else if (key == QStringLiteral("dark_foreground"))
+                darkForeground = value;
+            else if (key == QStringLiteral("muted"))
+                muted = value;
+            else if (key == QStringLiteral("yellow"))
+                yellow = value;
+            else if (key == QStringLiteral("red"))
+                red = value;
         }
     }
 
     const bool wasDark = m_darkMode;
     const QStringList previousColors{m_themeBackground, m_themeForeground, m_themeAccent,
                                      m_themeSelection, m_themeSelectionForeground,
-                                     m_themePanelBackground};
+                                     m_themePanelBackground, m_themeMuted, m_themeBorder,
+                                     m_themeWarning, m_themeDanger};
 
     bool themeIsDark = m_systemDarkMode;
     if (themeMode == QStringLiteral("dark")) {
@@ -1333,6 +1372,22 @@ void Backend::loadOmarchyTheme() {
                                  ? lighter
                                  : blend(page, QColor(m_themeForeground), 0.06)).name();
 
+    // Alibi: quieter text (labels, the outline, the footer) takes the
+    // theme's dimmed foreground only while it still reads on the page, as
+    // themes use the key differently; otherwise a mix of page and text. Lines
+    // between the panels take the theme's muted shade, likewise.
+    const QColor text(m_themeForeground);
+    const QColor dimmed(darkForeground);
+    m_themeMuted = (dimmed.isValid() && contrastRatio(dimmed, page) >= 3.0
+                        ? dimmed : blend(page, text, 0.55)).name();
+    const QColor line(muted);
+    m_themeBorder = (line.isValid() && contrastRatio(line, page) >= 1.4
+                         ? line : blend(page, text, 0.2)).name();
+    m_themeWarning = m_darkMode ? QStringLiteral("#d79921") : QStringLiteral("#b57614");
+    applyColor(m_themeWarning, yellow);
+    m_themeDanger = m_darkMode ? QStringLiteral("#e06c75") : QStringLiteral("#c0392b");
+    applyColor(m_themeDanger, red);
+
     if (m_highlighter) {
         m_highlighter->setTheme(m_darkMode, m_themeBackground, m_themeForeground,
                                 m_themeAccent, m_themePanelBackground);
@@ -1342,7 +1397,8 @@ void Backend::loadOmarchyTheme() {
         emit darkModeChanged();
     const QStringList colors{m_themeBackground, m_themeForeground, m_themeAccent,
                              m_themeSelection, m_themeSelectionForeground,
-                             m_themePanelBackground};
+                             m_themePanelBackground, m_themeMuted, m_themeBorder,
+                             m_themeWarning, m_themeDanger};
     if (colors != previousColors)
         emit themeColorsChanged();
 }

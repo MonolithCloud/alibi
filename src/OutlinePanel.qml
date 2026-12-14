@@ -11,10 +11,12 @@ Rectangle {
     property var headings: []
     property int cursorPosition: 0
     property real textScale: 1
-    property color panelColor: "#181818"
+    property color pageColor: "#101010"
     property color textColor: "#eeeeee"
     property color mutedColor: "#909191"
     property color accentColor: "#5584aa"
+    property color borderColor: "#333333"
+    property string uiFont: "monospace"
 
     signal headingChosen(int position, int textStart)
 
@@ -25,20 +27,25 @@ Rectangle {
             found = i;
         return found;
     }
-    // Indents count from the biggest heading there is, so a note that starts
-    // at ## doesn't waste the first step.
-    readonly property int topLevel: {
-        var level = 6;
-        for (var i = 0; i < headings.length; ++i)
-            level = Math.min(level, headings[i].level);
-        return level;
+    // How deep each heading sits under the ones before it, so a note that
+    // jumps from # to #### indents one step rather than three.
+    readonly property var depths: {
+        var result = [];
+        var stack = [];
+        for (var i = 0; i < headings.length; ++i) {
+            while (stack.length > 0 && stack[stack.length - 1] >= headings[i].level)
+                stack.pop();
+            result.push(stack.length);
+            stack.push(headings[i].level);
+        }
+        return result;
     }
 
     function scaled(pixels) {
         return Math.max(1, Math.round(pixels * root.textScale));
     }
 
-    color: panelColor
+    color: pageColor
 
     // The left edge, between the page and the outline.
     Rectangle {
@@ -46,7 +53,7 @@ Rectangle {
         anchors.top: parent.top
         anchors.bottom: parent.bottom
         width: 1
-        color: Qt.rgba(root.textColor.r, root.textColor.g, root.textColor.b, 0.08)
+        color: root.borderColor
     }
 
     Label {
@@ -59,8 +66,9 @@ Rectangle {
         height: root.scaled(40)
         verticalAlignment: Text.AlignVCenter
         text: qsTr("Outline")
-        color: root.mutedColor
-        font.pixelSize: root.scaled(12)
+        color: root.accentColor
+        font.family: root.uiFont
+        font.pixelSize: root.scaled(13)
         font.bold: true
     }
 
@@ -85,7 +93,8 @@ Rectangle {
 
             width: ListView.view.width
             height: root.scaled(28)
-            color: hover.containsMouse ? Qt.rgba(root.textColor.r, root.textColor.g, root.textColor.b, 0.06)
+            readonly property bool topLevel: (root.depths[index] || 0) === 0
+            color: hover.containsMouse ? Qt.rgba(root.accentColor.r, root.accentColor.g, root.accentColor.b, 0.1)
                                        : "transparent"
 
             // The section the caret is in, marked along its left edge.
@@ -95,22 +104,24 @@ Rectangle {
                 anchors.bottom: parent.bottom
                 anchors.topMargin: root.scaled(5)
                 anchors.bottomMargin: root.scaled(5)
-                width: 2
+                width: root.scaled(2)
                 visible: entry.here
                 color: root.accentColor
             }
 
             Label {
                 anchors.fill: parent
-                anchors.leftMargin: root.scaled(16) + (entry.modelData.level - root.topLevel) * root.scaled(12)
+                anchors.leftMargin: root.scaled(16) + (root.depths[entry.index] || 0) * root.scaled(14)
                 anchors.rightMargin: root.scaled(12)
                 verticalAlignment: Text.AlignVCenter
                 text: entry.modelData.title
                 textFormat: Text.PlainText
                 elide: Text.ElideRight
-                color: entry.here ? root.textColor : root.mutedColor
-                font.pixelSize: root.scaled(entry.modelData.level === root.topLevel ? 13 : 12)
-                font.bold: entry.here
+                // Top-level headings carry the outline; the ones under them step back.
+                color: entry.here ? root.accentColor : entry.topLevel ? root.textColor : root.mutedColor
+                font.family: root.uiFont
+                font.pixelSize: root.scaled(entry.topLevel ? 13 : 12)
+                font.bold: entry.here || entry.topLevel
             }
 
             MouseArea {
@@ -129,6 +140,7 @@ Rectangle {
             horizontalAlignment: Text.AlignHCenter
             wrapMode: Text.Wrap
             color: root.mutedColor
+            font.family: root.uiFont
             font.pixelSize: root.scaled(12)
             text: qsTr("Headings (# Title) show up here.")
         }

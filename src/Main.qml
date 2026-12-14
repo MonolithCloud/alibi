@@ -19,7 +19,16 @@ ApplicationWindow {
     readonly property bool darkMode: backend.darkMode
     readonly property color pageColor: backend.themeBackground
     readonly property color textColor: backend.themeForeground
-    readonly property color mutedColor: darkMode ? "#909191" : "#aeb1b5"
+    // Alibi: the theme's own dimmed text, lines, accent, warning and danger,
+    // so the window has no colour the theme didn't choose.
+    readonly property color mutedColor: backend.themeMuted
+    readonly property color accentColor: backend.themeAccent
+    readonly property color borderColor: backend.themeBorder
+    readonly property color warningColor: backend.themeWarning
+    readonly property color dangerColor: backend.themeDanger
+    // Everything around the page is in Omarchy's font, which `omarchy font
+    // set` picks through fontconfig's monospace; the page keeps its own.
+    readonly property string uiFont: "monospace"
     readonly property color selectionFill: backend.themeSelection
     readonly property color selectionTextColor: backend.themeSelectionForeground
     // The theme's shade for panels, which the search bar, font picker and
@@ -42,7 +51,7 @@ ApplicationWindow {
     // in the tests), and the sidebar that shows it on the left.
     readonly property var vaultRef: typeof vault !== "undefined" ? vault : null
     property bool sidebarOpen: true
-    readonly property int sidebarWidth: vaultRef && sidebarOpen ? scaledSize(260) : 0
+    readonly property int sidebarWidth: vaultRef && sidebarOpen ? scaledSize(300) : 0
     // The outline of the note in front, on the right.
     readonly property var outlineRef: typeof outline !== "undefined" ? outline : null
     property bool outlineOpen: true
@@ -142,7 +151,7 @@ ApplicationWindow {
                 // leave the previous note under this tab's name.
                 var problem = backend.status;
                 backend.closeDocument();
-                backend.setStatus(problem);
+                backend.setProblemStatus(problem);
             }
         }
         editor.forceActiveFocus();
@@ -508,6 +517,12 @@ ApplicationWindow {
     Shortcut { sequence: "Ctrl+Alt+5"; enabled: editor.activeFocus; onActivated: win.setHeading(5) }
     Shortcut { sequence: "Ctrl+Alt+6"; enabled: editor.activeFocus; onActivated: win.setHeading(6) }
 
+    // Alibi: the settings, also behind the gear in the sidebar.
+    Shortcut {
+        sequence: "Ctrl+,"
+        onActivated: settingsPanel.opened ? settingsPanel.close() : settingsPanel.open()
+    }
+
     Shortcut {
         sequence: "Ctrl+Shift+O"
         enabled: win.outlineRef !== null
@@ -761,7 +776,7 @@ ApplicationWindow {
                 win.awaitingPendingSave = false;
                 win.pendingAction = "";
             }
-            backend.setStatus(message);
+            backend.setProblemStatus(message);
         }
     }
 
@@ -812,6 +827,37 @@ ApplicationWindow {
         onReloadRequested: backend.reloadFromDisk()
     }
 
+    SettingsPanel {
+        id: settingsPanel
+        textScale: win.textScale
+        pageColor: win.pageColor
+        textColor: win.textColor
+        mutedColor: win.mutedColor
+        accentColor: win.accentColor
+        accentTextColor: backend.themeAccentForeground
+        borderColor: win.borderColor
+        warningColor: win.warningColor
+        uiFont: win.uiFont
+        vaultPath: win.vaultRef ? win.vaultRef.path : ""
+        editorFont: backend.editorFont
+        sidebarOpen: win.sidebarOpen
+        outlineOpen: win.outlineOpen
+        sidebarAvailable: win.vaultRef !== null
+        outlineAvailable: win.outlineRef !== null
+        sync: win.syncRef
+        onFontRequested: {
+            close();
+            fontPicker.open();
+        }
+        onBiggerText: backend.increaseTextSize()
+        onSmallerText: backend.decreaseTextSize()
+        onResetText: backend.resetTextSize()
+        onSidebarToggled: function(open) { win.sidebarOpen = open; }
+        onOutlineToggled: function(open) { win.outlineOpen = open; }
+        onShortcutsRequested: shortcutsDialog.open()
+        onClosed: editor.forceActiveFocus()
+    }
+
     ShortcutsDialog {
         id: shortcutsDialog
         darkMode: win.darkMode
@@ -851,7 +897,13 @@ ApplicationWindow {
                 accentTextColor: backend.themeAccentForeground
                 selectionFill: win.selectionFill
                 selectionTextColor: win.selectionTextColor
+                borderColor: win.borderColor
+                warningColor: win.warningColor
+                dangerColor: win.dangerColor
+                uiFont: win.uiFont
+                headerHeight: win.tabbed ? win.tabBarHeight : win.scaledSize(36)
                 prepareChange: win.settleOpenNote
+                onSettingsRequested: settingsPanel.open()
                 onOpenRequested: function(path, newTab) { win.openNote(path, newTab); }
                 onCreatedNote: function(path) { win.openNote(path, true); }
                 onRenamed: function(oldPath, newPath) { win.noteRenamed(oldPath, newPath); }
@@ -874,6 +926,9 @@ ApplicationWindow {
             panelColor: win.panelColor
             textColor: win.textColor
             mutedColor: win.mutedColor
+            accentColor: win.accentColor
+            borderColor: win.borderColor
+            uiFont: win.uiFont
             onSelected: function(index) { win.showTab(index); }
             onCloseRequested: function(index) { win.closeTab(index); }
         }
@@ -888,10 +943,12 @@ ApplicationWindow {
             headings: win.outlineHeadings
             cursorPosition: editor.cursorPosition
             textScale: win.textScale
-            panelColor: win.panelColor
+            pageColor: win.pageColor
             textColor: win.textColor
             mutedColor: win.mutedColor
-            accentColor: backend.themeAccent
+            accentColor: win.accentColor
+            borderColor: win.borderColor
+            uiFont: win.uiFont
             onHeadingChosen: function(position, textStart) { win.goToHeading(position, textStart); }
         }
 
@@ -1588,16 +1645,35 @@ ApplicationWindow {
 
             // Alibi: no Save, Open or Font buttons. Saving is automatic,
             // notes open from the sidebar, and the font is on Ctrl+Shift+F.
+            // News ("Saved", "Opened") fades after a few seconds; a problem
+            // stays, in the warning colour, until something replaces it.
             Label {
+                id: statusLabel
+                objectName: "statusLabel"
+                property bool fresh: false
                 text: backend.status
-                color: win.mutedColor
-                opacity: 0.55
-                font.family: "IBM Plex Mono"
-                font.pixelSize: win.scaledSize(11)
+                color: backend.statusProblem ? win.warningColor : win.mutedColor
+                opacity: backend.statusProblem || fresh ? 1 : 0
+                Behavior on opacity { NumberAnimation { duration: 400 } }
+                font.family: win.uiFont
+                font.pixelSize: win.scaledSize(12)
                 visible: text !== ""
                 elide: Text.ElideRight
                 width: Math.min(360, win.width / 3)
                 anchors.verticalCenter: parent.verticalCenter
+
+                Timer {
+                    id: statusFade
+                    interval: 4000
+                    onTriggered: statusLabel.fresh = false
+                }
+                Connections {
+                    target: backend
+                    function onStatusChanged() {
+                        statusLabel.fresh = true;
+                        statusFade.restart();
+                    }
+                }
             }
         }
 
@@ -1615,7 +1691,7 @@ ApplicationWindow {
             currentFont: backend.editorFont
             defaultFont: "IBM Plex Mono"
             textScale: win.textScale
-            panelColor: win.panelColor
+            panelColor: win.pageColor
             textColor: win.textColor
             mutedColor: win.mutedColor
             highlightColor: backend.themeAccent
@@ -1632,9 +1708,8 @@ ApplicationWindow {
             text: qsTr("%n Words", "", backend.wordCount)
             visible: !win.noNoteOpen
             color: win.mutedColor
-            opacity: 0.75
-            font.family: "IBM Plex Mono"
-            font.pixelSize: win.scaledSize(11)
+            font.family: win.uiFont
+            font.pixelSize: win.scaledSize(12)
         }
 
         // Alibi: whether the vault is in step with the other devices. Quiet
@@ -1656,7 +1731,7 @@ ApplicationWindow {
                 height: width
                 radius: width / 2
                 color: syncStatus.syncState === "syncing" ? backend.themeAccent
-                     : syncStatus.trouble ? "#d79921"
+                     : syncStatus.trouble ? win.warningColor
                      : syncStatus.syncState === "idle" ? win.mutedColor
                      : "transparent"
                 border.width: syncStatus.syncState === "offline" ? 1 : 0
@@ -1678,10 +1753,9 @@ ApplicationWindow {
                     }
                     return "";
                 }
-                color: syncStatus.trouble ? "#d79921" : win.mutedColor
-                opacity: syncStatus.trouble ? 1 : 0.75
-                font.family: "IBM Plex Mono"
-                font.pixelSize: win.scaledSize(11)
+                color: syncStatus.trouble ? win.warningColor : win.mutedColor
+                font.family: win.uiFont
+                font.pixelSize: win.scaledSize(12)
 
                 MouseArea {
                     id: syncHover
@@ -1734,9 +1808,11 @@ ApplicationWindow {
                 event.accepted = true;
             }
 
+            // Alibi: the page with an accent edge, as Omarchy's menus are.
             background: Rectangle {
-                radius: 9
-                color: win.panelColor
+                color: win.pageColor
+                border.color: win.accentColor
+                border.width: win.scaledSize(2)
             }
 
             RowLayout {

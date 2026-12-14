@@ -54,9 +54,11 @@ Popup {
         filterField.forceActiveFocus();
     }
 
+    // Alibi: the page with an accent edge, as Omarchy's menus are.
     background: Rectangle {
-        radius: 9
         color: picker.panelColor
+        border.color: picker.highlightColor
+        border.width: 2
     }
 
     contentItem: Column {
