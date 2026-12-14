@@ -197,6 +197,15 @@ ApplicationWindow {
     function afterLeavingNote(step) {
         if (tabsRef && tabsRef.current >= 0 && vaultRef.pathFor(backend.fileUrl) === tabsRef.currentPath)
             tabsRef.remember(tabsRef.current, editor.cursorPosition, editorFlick.contentY);
+        // Alibi: a new note left as it was made goes, tab and all: nothing
+        // was written for it, so there is nothing to keep.
+        var leftDraft = tabsRef && backend.draft ? vaultRef.pathFor(backend.fileUrl) : "";
+        var inner = step;
+        step = function() {
+            inner();
+            if (leftDraft !== "" && !vaultRef.exists(leftDraft) && tabsRef.currentPath !== leftDraft)
+                tabsRef.removedPath(leftDraft);
+        };
         if (!backend.modified || backend.flushAutoSave()) {
             step();
             return;
@@ -218,7 +227,11 @@ ApplicationWindow {
         if (vaultRef.pathFor(backend.fileUrl) !== path) {
             keepCursorOnOpen = tabsRef.cursorAt(tabsRef.current);
             keepScrollOnOpen = tabsRef.scrollAt(tabsRef.current);
-            backend.open(vaultRef.urlFor(path));
+            // Alibi: a new note not written yet opens as a draft.
+            if (path === win.draftPath && !vaultRef.exists(path))
+                backend.startDraft(vaultRef.urlFor(path));
+            else
+                backend.open(vaultRef.urlFor(path));
             if (vaultRef.pathFor(backend.fileUrl) !== path) {
                 // It couldn't be read; say so on an empty page rather than
                 // leave the previous note under this tab's name.
@@ -267,7 +280,10 @@ ApplicationWindow {
     // otherwise in place of the note in front, or in a tab of its own.
     function openNote(path, newTab) {
         if (!tabbed) {
-            win.requestOpen(vaultRef.urlFor(path));
+            if (path === win.draftPath && !vaultRef.exists(path) && !backend.modified)
+                backend.startDraft(vaultRef.urlFor(path));
+            else
+                win.requestOpen(vaultRef.urlFor(path));
             editor.forceActiveFocus();
             return;
         }
@@ -354,6 +370,52 @@ ApplicationWindow {
             keepScrollOnOpen = editorFlick.contentY;
             backend.open(vaultRef.urlFor(newPath + open.slice(oldPath.length)));
         }
+    }
+
+    // Alibi: the path of the newest note made, which opens as a draft until
+    // something in it, or its title, changes and its file is written.
+    property string draftPath: ""
+
+    function openDraft(path) {
+        draftPath = path;
+        openNote(path, true);
+        // Its name is the first thing to write, as in Obsidian.
+        if (backend.draft && vaultRef.pathFor(backend.fileUrl) === path)
+            noteTitle.startNaming();
+    }
+
+    // Alibi: the title line renames the note in front: a draft takes its new
+    // name and is written then, a note already written is renamed on disk.
+    function renameOpenNote(newName) {
+        var path = vaultRef.pathFor(backend.fileUrl);
+        var name = newName.trim();
+        if (path === "" || name === "" || name === noteTitle.current)
+            return false;
+        if (!backend.draft) {
+            if (!settleOpenNote())
+                return false;
+            var renamed = vaultRef.rename(path, name);
+            if (renamed === "")
+                return false;
+            noteRenamed(path, renamed);
+            return true;
+        }
+        if (/[\/\x00-\x1f\x7f]/.test(name) || name.charAt(0) === ".") {
+            backend.setProblemStatus(qsTr("\"%1\" can't be used as a name.").arg(name));
+            return false;
+        }
+        var folder = path.substring(0, path.lastIndexOf("/"));
+        var target = folder + "/" + (/\.(md|markdown|txt)$/i.test(name) ? name : name + ".md");
+        if (vaultRef.exists(target)) {
+            backend.setProblemStatus(qsTr("%1 already exists.").arg(target.split("/").pop()));
+            return false;
+        }
+        draftPath = target;
+        if (tabsRef)
+            tabsRef.renamed(path, target);
+        backend.startDraft(vaultRef.urlFor(target));
+        backend.save();
+        return !backend.draft;
     }
 
     function noteTrashed(path) {
@@ -973,7 +1035,7 @@ ApplicationWindow {
                 prepareChange: win.settleOpenNote
                 onSettingsRequested: settingsPanel.open()
                 onOpenRequested: function(path, newTab) { win.openNote(path, newTab); }
-                onCreatedNote: function(path) { win.openNote(path, true); }
+                onCreatedNote: function(path) { win.openDraft(path); }
                 onRenamed: function(oldPath, newPath) { win.noteRenamed(oldPath, newPath); }
                 onTrashed: function(path) { win.noteTrashed(path); }
                 onDoneWithKeyboard: editor.forceActiveFocus()
@@ -1312,13 +1374,66 @@ ApplicationWindow {
                     scrollTo(Math.max(0, cursorTop - margin));
             }
 
+            // Alibi: the note's name above its text, as Obsidian shows it.
+            // Editing it renames the note; Enter or Down goes on to the text,
+            // Escape puts the name back. Only notes in the vault have one.
+            TextInput {
+                id: noteTitle
+                objectName: "noteTitle"
+                readonly property string current: {
+                    var path = win.vaultRef ? win.vaultRef.pathFor(backend.fileUrl) : "";
+                    return path === "" ? "" : path.split("/").pop().replace(/\.md$/i, "");
+                }
+                readonly property bool shown: win.tabbed && current !== "" && !win.noNoteOpen
+                // The resting position counts from the window's top edge, so
+                // take back the top inset the Flickable already adds.
+                readonly property int restY: Math.max(0, Math.max(42, Math.round(win.height * 0.05)) - win.footerHeight)
+
+                function startNaming() {
+                    forceActiveFocus();
+                    selectAll();
+                }
+                function commit() {
+                    if (text.trim() !== current && !win.renameOpenNote(text))
+                        text = current;
+                }
+
+                visible: shown
+                x: editor.x
+                y: restY
+                width: editor.width
+                text: current
+                onCurrentChanged: text = current
+                clip: true
+                selectByMouse: true
+                color: win.textColor
+                selectedTextColor: win.selectionTextColor
+                selectionColor: win.selectionFill
+                font.family: backend.editorFont
+                font.pixelSize: Math.round(win.editorFontPixelSize * 1.5)
+                font.weight: Font.Bold
+                onEditingFinished: commit()
+                Keys.onPressed: function(event) {
+                    if (event.key === Qt.Key_Return || event.key === Qt.Key_Enter
+                            || event.key === Qt.Key_Down || event.key === Qt.Key_Tab) {
+                        commit();
+                        editor.cursorPosition = 0;
+                        editor.forceActiveFocus();
+                        event.accepted = true;
+                    } else if (event.key === Qt.Key_Escape) {
+                        text = current;
+                        editor.forceActiveFocus();
+                        event.accepted = true;
+                    }
+                }
+            }
+
             TextEdit {
                 id: editor
                 objectName: "sourceEditor"
                 x: Math.round((editorFlick.width - width) / 2)
-                // The resting position counts from the window's top edge, so
-                // take back the top inset the Flickable already adds.
-                y: Math.max(0, Math.max(42, Math.round(win.height * 0.05)) - win.footerHeight)
+                // Alibi: under the note's name, when it has one.
+                y: noteTitle.restY + (noteTitle.shown ? noteTitle.height + Math.round(win.editorFontPixelSize * 1.2) : 0)
                 width: win.editorWidth
                 height: Math.max(editorFlick.height - y - 96, implicitHeight + 20)
                 text: ""

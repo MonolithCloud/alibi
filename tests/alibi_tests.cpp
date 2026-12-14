@@ -4314,6 +4314,52 @@ private slots:
         QCOMPARE(externalSpy.count(), 0);
     }
 
+    void writesADraftOnItsFirstChange() {
+        QTemporaryDir directory;
+        QVERIFY(directory.isValid());
+        const QString path = directory.filePath(QStringLiteral("Untitled.md"));
+
+        Backend backend;
+        QScopedPointer<QObject> editor(makeEditor(backend));
+        QVERIFY(editor);
+        QSignalSpy externalSpy(&backend, &Backend::externalChangeDetected);
+
+        // Opened, and left alone: nothing on disk.
+        backend.startDraft(QUrl::fromLocalFile(path));
+        QVERIFY(backend.draft());
+        QVERIFY(!backend.modified());
+        QTest::qWait(800);
+        QVERIFY(!QFileInfo::exists(path));
+
+        // The first words are auto-saved into a new file, like any edit.
+        editor->setProperty("text", QStringLiteral("first words"));
+        QVERIFY(backend.editorTextChanged());
+        QTRY_COMPARE(readFile(path), QByteArray("first words"));
+        QVERIFY(!backend.draft());
+        QVERIFY(!backend.modified());
+        QCOMPARE(externalSpy.count(), 0);
+    }
+
+    void neverWritesADraftOverAFileThatTurnedUp() {
+        QTemporaryDir directory;
+        QVERIFY(directory.isValid());
+        const QString path = directory.filePath(QStringLiteral("Untitled.md"));
+
+        Backend backend;
+        QScopedPointer<QObject> editor(makeEditor(backend));
+        QVERIFY(editor);
+        backend.startDraft(QUrl::fromLocalFile(path));
+        // Another device syncs a note of the same name in meanwhile.
+        writeFile(path, "theirs");
+        editor->setProperty("text", QStringLiteral("mine"));
+        QVERIFY(backend.editorTextChanged());
+        QTest::qWait(800);
+        QCOMPARE(readFile(path), QByteArray("theirs"));
+        QVERIFY(backend.modified());
+        // Leave no recovered draft behind for the tests after this one.
+        backend.discardRecovery();
+    }
+
     void refusesANewFileInAMissingFolder() {
         QTemporaryDir directory;
         QVERIFY(directory.isValid());

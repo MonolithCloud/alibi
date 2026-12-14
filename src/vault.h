@@ -90,6 +90,10 @@ public:
 
     // Each returns the new path, or an empty string after reporting failed().
     Q_INVOKABLE QString createNote(const QString &folder);
+    // Alibi: where a new note in this folder would go, under a name no file
+    // has, without creating it: the note is written once something is in it.
+    Q_INVOKABLE QString newNotePath(const QString &folder);
+    Q_INVOKABLE bool exists(const QString &path) const;
     Q_INVOKABLE QString createFolder(const QString &parentFolder);
     Q_INVOKABLE QString rename(const QString &path, const QString &newName);
     // Moves a note or folder into another folder of the vault (the vault

@@ -56,7 +56,8 @@ FocusScope {
     }
 
     function newNote() {
-        var path = vault.createNote(vault.folderFor(root.selectedPath || root.currentPath));
+        // Alibi: a draft, written once something is in it.
+        var path = vault.newNotePath(vault.folderFor(root.selectedPath || root.currentPath));
         if (path !== "")
             root.createdNote(path);
     }

@@ -145,7 +145,13 @@ private slots:
         QQuickStyle::setStyle(QStringLiteral("Material"));
     }
 
-    void init() { QSettings().clear(); }
+    // Each test starts clean. Test mode keeps app data (recovery drafts) in
+    // ~/.qttest whatever XDG_DATA_HOME says, so a draft a failed run left
+    // there would otherwise be recovered into the next run's windows.
+    void init() {
+        QSettings().clear();
+        QDir(QStandardPaths::writableLocation(QStandardPaths::AppLocalDataLocation)).removeRecursively();
+    }
 
     void syncthingNamesItsConflictCopies() {
         SyncthingProvider sync;
@@ -506,9 +512,14 @@ private slots:
         QCOMPARE(read(dir.filePath(QStringLiteral(".alibi/backups/") + backups.first())),
                  QByteArray("# Second\n\nMine, unsaved.\n"));
 
-        // Ctrl+N's work: a new note in the vault, opened at once.
+        // Ctrl+N's work: a new note in the vault, opened at once, and only
+        // written, and listed, once something is in it.
         QMetaObject::invokeMethod(window.data(), "newNote");
         QCOMPARE(backend.fileUrl(), QUrl::fromLocalFile(dir.filePath(QStringLiteral("Untitled.md"))));
+        QVERIFY(backend.draft());
+        QCOMPARE(tree->property("count").toInt(), 2);
+        backend.holdAutoSave(false);
+        editor->setProperty("text", QStringLiteral("new"));
         QTRY_COMPARE(tree->property("count").toInt(), 3);
 
         QVERIFY2(warnings.isEmpty(), qPrintable(warnings.join(QLatin1Char('\n'))));
@@ -794,6 +805,95 @@ private slots:
         const QPoint moved2 = edge->mapToScene(QPointF(edge->width() / 2, 300)).toPoint();
         QTest::mouseDClick(window, Qt::LeftButton, {}, moved2);
         QTRY_COMPARE(window->property("sidebarWidth").toInt(), before);
+
+        QVERIFY2(warnings.isEmpty(), qPrintable(warnings.join(QLatin1Char('\n'))));
+    }
+
+    void windowWritesNewNotesOnlyOnceTheyChange() {
+        QTemporaryDir dir;
+        const QString kept = dir.filePath(QStringLiteral("kept.md"));
+        QVERIFY(write(kept, "kept\n"));
+        SyncthingProvider sync;
+        Vault vault(&sync);
+        vault.setPath(dir.path());
+        TabList tabs;
+        Backend backend;
+
+        QQmlEngine engine;
+        QStringList warnings;
+        connect(&engine, &QQmlEngine::warnings, this, [&](const QList<QQmlError> &errors) {
+            for (const QQmlError &error : errors)
+                warnings << error.toString();
+        });
+        engine.rootContext()->setContextProperty(QStringLiteral("backend"), &backend);
+        Theme folioTheme(QStringLiteral("/nonexistent/theme"), nullptr, QStringLiteral("/bin/false"),
+                         QStringLiteral("/nonexistent/socket"));
+        engine.rootContext()->setContextProperty(QStringLiteral("theme"), &folioTheme);
+        engine.rootContext()->setContextProperty(QStringLiteral("vault"), &vault);
+        engine.rootContext()->setContextProperty(QStringLiteral("tabs"), &tabs);
+        QQmlComponent component(&engine, QUrl::fromLocalFile(QFINDTESTDATA("../src/Main.qml")));
+        QVERIFY2(component.isReady(), qPrintable(component.errorString()));
+        QScopedPointer<QObject> object(component.create());
+        auto *window = qobject_cast<QQuickWindow *>(object.data());
+        QVERIFY(window);
+        window->resize(1200, 800);
+        window->show();
+        QVERIFY(QTest::qWaitForWindowExposed(window));
+        auto *title = window->findChild<QQuickItem *>(QStringLiteral("noteTitle"));
+        auto *editor = window->findChild<QQuickItem *>(QStringLiteral("sourceEditor"));
+        QVERIFY(title && editor);
+        const QString untitled = dir.filePath(QStringLiteral("Untitled.md"));
+        const auto type = [&](const QString &text) {
+            for (const QChar c : text)
+                QTest::keyClick(window, c.toLatin1());
+        };
+
+        // A new note opens with its name ready to type over, and no file.
+        QTest::keyClick(window, Qt::Key_N, Qt::ControlModifier);
+        QTRY_COMPARE(tabs.currentPath(), untitled);
+        QVERIFY(backend.draft());
+        QVERIFY(!QFileInfo::exists(untitled));
+        QVERIFY(title->hasActiveFocus());
+        QCOMPARE(title->property("selectedText").toString(), QStringLiteral("Untitled"));
+
+        // Naming it writes it, under that name, and Enter goes on to the text.
+        type(QStringLiteral("Plan"));
+        QTest::keyClick(window, Qt::Key_Return);
+        const QString plan = dir.filePath(QStringLiteral("Plan.md"));
+        QTRY_VERIFY(QFileInfo::exists(plan));
+        QVERIFY(!QFileInfo::exists(untitled));
+        QCOMPARE(tabs.currentPath(), plan);
+        QVERIFY(!backend.draft());
+        QVERIFY(editor->hasActiveFocus());
+
+        // A written note's title renames its file.
+        title->forceActiveFocus();
+        QMetaObject::invokeMethod(title, "selectAll");
+        type(QStringLiteral("Plans"));
+        QTest::keyClick(window, Qt::Key_Return);
+        const QString plans = dir.filePath(QStringLiteral("Plans.md"));
+        QTRY_VERIFY(QFileInfo::exists(plans));
+        QVERIFY(!QFileInfo::exists(plan));
+        QCOMPARE(tabs.currentPath(), plans);
+
+        // Another new note, left untouched: its tab goes, and it was never written.
+        QTest::keyClick(window, Qt::Key_N, Qt::ControlModifier);
+        QTRY_COMPARE(tabs.currentPath(), untitled);
+        const int withDraft = tabs.count();
+        // Pressed again while untouched, it stays the one draft.
+        QTest::keyClick(window, Qt::Key_N, Qt::ControlModifier);
+        QCOMPARE(tabs.count(), withDraft);
+        QMetaObject::invokeMethod(window, "openNote", Q_ARG(QVariant, kept), Q_ARG(QVariant, true));
+        QTRY_COMPARE(tabs.currentPath(), kept);
+        QCOMPARE(tabs.indexOf(untitled), -1);
+        QVERIFY(!QFileInfo::exists(untitled));
+
+        // A draft written into by typing stays, under its default name.
+        QTest::keyClick(window, Qt::Key_N, Qt::ControlModifier);
+        QTRY_COMPARE(tabs.currentPath(), untitled);
+        QTest::keyClick(window, Qt::Key_Return);
+        type(QStringLiteral("words"));
+        QTRY_COMPARE(read(untitled), QByteArray("words"));
 
         QVERIFY2(warnings.isEmpty(), qPrintable(warnings.join(QLatin1Char('\n'))));
     }

@@ -23,6 +23,9 @@ class Backend : public QObject {
     Q_PROPERTY(QUrl fileUrl READ fileUrl NOTIFY fileUrlChanged)
     Q_PROPERTY(QString fileName READ fileName NOTIFY fileUrlChanged)
     Q_PROPERTY(bool modified READ modified NOTIFY modifiedChanged)
+    // Alibi: a new vault note whose file is not written until something in
+    // it changes, so a note made and left untouched leaves nothing behind.
+    Q_PROPERTY(bool draft READ draft NOTIFY draftChanged)
     Q_PROPERTY(QString status READ status NOTIFY statusChanged)
     Q_PROPERTY(bool statusProblem READ statusProblem NOTIFY statusChanged)
     Q_PROPERTY(int wordCount READ wordCount NOTIFY wordCountChanged)
@@ -48,6 +51,11 @@ public:
     QString fileName() const;
 
     bool modified() const { return m_modified; }
+    bool draft() const { return m_draft; }
+    // Alibi: starts an empty note at a path no file holds yet. The first
+    // change, or an explicit save, writes it; it never replaces a file that
+    // turned up there in the meantime.
+    Q_INVOKABLE void startDraft(const QUrl &url);
     QString status() const { return m_status; }
     bool statusProblem() const { return m_statusProblem; }
     int wordCount() const { return m_wordCount; }
@@ -130,6 +138,7 @@ public slots:
 signals:
     void fileUrlChanged();
     void modifiedChanged();
+    void draftChanged();
     void statusChanged();
     void wordCountChanged();
     void darkModeChanged();
@@ -212,6 +221,8 @@ private:
     QByteArray m_lastKnownFileContents;
     QString m_lastKnownFileText;
     bool m_hasKnownFileContents = false;
+    bool m_draft = false;
+    void setDraft(bool draft);
     bool m_autoSaveSuspended = false;
     bool m_autoSaveHeld = false;
     QString m_recoveryPath;

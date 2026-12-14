@@ -335,6 +335,18 @@ QString Vault::createNote(const QString &folder) {
     return path;
 }
 
+QString Vault::newNotePath(const QString &folder) {
+    const QString target = contains(folder) && QFileInfo(folder).isDir() ? folder : m_path;
+    // Open, so the note is in view once it is written.
+    if (target != m_path)
+        setExpanded(target, true);
+    return QDir(target).filePath(uniqueName(target, tr("Untitled"), QStringLiteral(".md")));
+}
+
+bool Vault::exists(const QString &path) const {
+    return !path.isEmpty() && QFileInfo::exists(path);
+}
+
 QString Vault::createFolder(const QString &parentFolder) {
     const QString target = contains(parentFolder) && QFileInfo(parentFolder).isDir() ? parentFolder : m_path;
     const QString path = QDir(target).filePath(uniqueName(target, tr("New folder"), QString()));

@@ -1099,6 +1099,9 @@ void Backend::suspendAutoSave() {
 bool Backend::diskMatchesKnownContents() const {
     if (!m_hasKnownFileContents)
         return false;
+    // Alibi: a draft expects no file; one that turned up is someone else's.
+    if (m_draft)
+        return !QFileInfo::exists(m_fileUrl.toLocalFile());
     QFile file(m_fileUrl.toLocalFile());
     return file.open(QIODevice::ReadOnly | QIODevice::Text)
         && file.readAll() == m_lastKnownFileContents;
@@ -1117,12 +1120,40 @@ void Backend::setKnownFileContents(const QByteArray &contents, const QString &te
     m_lastKnownFileContents = contents;
     m_hasKnownFileContents = true;
     m_lastKnownFileText = text;
+    // Whatever was read or written, there is a file now.
+    setDraft(false);
 }
 
 void Backend::clearKnownFileContents() {
     m_lastKnownFileContents.clear();
     m_hasKnownFileContents = false;
     m_lastKnownFileText.clear();
+    setDraft(false);
+}
+
+void Backend::setDraft(bool draft) {
+    if (m_draft == draft)
+        return;
+    m_draft = draft;
+    emit draftChanged();
+}
+
+void Backend::startDraft(const QUrl &url) {
+    if (!url.isLocalFile())
+        return;
+    m_autoSaveTimer.stop();
+    loadDocumentText(QString());
+    emit fileOpened();
+    clearRecovery();
+    // Known to be empty and absent: the empty page is unchanged, the first
+    // change is one to save, and the disk is as expected while no file is there.
+    setKnownFileContents(QByteArray(), QString());
+    setDraft(true);
+    m_autoSaveSuspended = false;
+    setFileUrl(url);
+    watchCurrentFile();
+    setModified(false);
+    setStatus(QString());
 }
 
 void Backend::writeRecovery() {
