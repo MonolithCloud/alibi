@@ -15,7 +15,8 @@ namespace {
 
 bool hasInlineDelimiters(const QString &text) {
     return text.contains(QLatin1Char('*')) || text.contains(QLatin1Char('_'))
-        || text.contains(QLatin1Char('[')) || text.contains(QLatin1Char('~'));
+        || text.contains(QLatin1Char('[')) || text.contains(QLatin1Char('~'))
+        || text.contains(QLatin1String("://")) || text.contains(QLatin1String("www."));
 }
 
 } // namespace
@@ -574,7 +575,8 @@ QList<MarkdownHighlighter::InlineMarkup> MarkdownHighlighter::inlineMarkup(
     const bool hasUnderscore = text.contains(QLatin1Char('_'));
     const bool hasBracket = text.contains(QLatin1Char('['));
     const bool hasTilde = text.contains(QLatin1Char('~'));
-    if (!hasStar && !hasUnderscore && !hasBracket && !hasTilde)
+    const bool hasUrl = text.contains(QLatin1String("://")) || text.contains(QLatin1String("www."));
+    if (!hasStar && !hasUnderscore && !hasBracket && !hasTilde && !hasUrl)
         return markup;
     if (isThematicBreak(text))
         return markup;
@@ -608,14 +610,65 @@ QList<MarkdownHighlighter::InlineMarkup> MarkdownHighlighter::inlineMarkup(
         return true;
     };
 
+    // Alibi: a bare web address is a link as it stands, with no markers.
+    // One inside a link's brackets or destination belongs to that link, and
+    // one in code is code. Its characters are then masked, so the
+    // underscores and asterisks of an address are never emphasis.
+    QString unclaimed;
+    if (hasUrl) {
+        QList<Span> taken = code;
+        if (hasBracket) {
+            for (const QRegularExpression *re : {&markdownLinkRe(), &wikiLinkRe()}) {
+                QRegularExpressionMatchIterator it = re->globalMatch(text);
+                while (it.hasNext())
+                    taken.append(span(it.next(), 0));
+            }
+        }
+        static const QRegularExpression urlRe(
+            QStringLiteral("(?<![\\w@/.:-])(?:https?://|www\\.)[^\\s<>\\[\\]]+"),
+            QRegularExpression::UseUnicodePropertiesOption);
+        static const QString trailing = QStringLiteral(".,;:!?'\"*_~");
+        QRegularExpressionMatchIterator urls = urlRe.globalMatch(text);
+        while (urls.hasNext()) {
+            const QRegularExpressionMatch match = urls.next();
+            const int start = int(match.capturedStart(0));
+            int length = int(match.capturedLength(0));
+            // Sentence punctuation after an address is not part of it, nor a
+            // closing parenthesis that opened before it.
+            for (;;) {
+                const QChar last = text.at(start + length - 1);
+                const QStringView inside = QStringView(text).mid(start, length);
+                if (trailing.contains(last)
+                        || (last == QLatin1Char(')') && inside.count(QLatin1Char('(')) < inside.count(QLatin1Char(')'))))
+                    --length;
+                else
+                    break;
+            }
+            const int prefix = text.at(start) == QLatin1Char('w') ? 4 : int(text.indexOf(QLatin1String("//"), start)) + 2 - start;
+            if (length <= prefix)
+                continue;
+            bool overlaps = false;
+            for (const Span &other : taken)
+                overlaps = overlaps || (start < other.start + other.length && other.start < start + length);
+            if (overlaps)
+                continue;
+            markup.append({InlineKind::Link, {start, length}, {{start, 0}, {start + length, 0}},
+                           {start, length}});
+            if (unclaimed.isEmpty())
+                unclaimed = text;
+            for (int i = start; i < start + length; ++i)
+                unclaimed[i] = QChar::ObjectReplacementCharacter;
+        }
+    }
+
     // "***word***" is bold and italic at once, as Ctrl+B then Ctrl+I writes it:
     // the outer two asterisks of each run are bold, the inner one italic. Its
     // runs are then masked so the patterns below do not split them again.
-    QString unclaimed;
     if (hasStar && text.contains(QLatin1String("***"))) {
         static const QRegularExpression boldItalicRe(
             QStringLiteral("(?<!\\*)\\*\\*\\*(?![\\s*])(.*?[^\\s*])\\*\\*\\*(?!\\*)"));
-        QRegularExpressionMatchIterator boldItalicMatches = boldItalicRe.globalMatch(text);
+        QRegularExpressionMatchIterator boldItalicMatches =
+            boldItalicRe.globalMatch(unclaimed.isEmpty() ? text : unclaimed);
         while (boldItalicMatches.hasNext()) {
             const QRegularExpressionMatch match = boldItalicMatches.next();
             const Span whole = span(match, 0);
@@ -681,9 +734,7 @@ QList<MarkdownHighlighter::InlineMarkup> MarkdownHighlighter::inlineMarkup(
     }
 
     if (hasBracket && remaining.contains(QLatin1String("]("))) {
-        static const QRegularExpression linkRe(
-            QStringLiteral("\\[([^\\]]+)\\]\\(((?:\\\\.|\\([^()]*\\)|[^()])+)\\)"));
-        QRegularExpressionMatchIterator linkMatches = linkRe.globalMatch(remaining);
+        QRegularExpressionMatchIterator linkMatches = markdownLinkRe().globalMatch(remaining);
         while (linkMatches.hasNext()) {
             const QRegularExpressionMatch match = linkMatches.next();
             const Span whole = span(match, 0);
@@ -696,7 +747,47 @@ QList<MarkdownHighlighter::InlineMarkup> MarkdownHighlighter::inlineMarkup(
         }
     }
 
+    // Alibi: [[Note]], [[Note#Heading]] and [[Note|what it shows]] link to
+    // another note in the vault, as Obsidian writes them. The destination is
+    // what comes before the "|".
+    if (hasBracket && remaining.contains(QLatin1String("[["))) {
+        QRegularExpressionMatchIterator wikiMatches = wikiLinkRe().globalMatch(remaining);
+        while (wikiMatches.hasNext()) {
+            const QRegularExpressionMatch match = wikiMatches.next();
+            const Span whole = span(match, 0);
+            const Span inner = span(match, 1);
+            const int bar = int(match.captured(1).indexOf(QLatin1Char('|')));
+            const Span target{inner.start, bar < 0 ? inner.length : bar};
+            if (match.captured(1).left(target.length).trimmed().isEmpty())
+                continue;
+            append({InlineKind::WikiLink, inner,
+                    {{whole.start, 2}, {inner.start + inner.length, 2}}, target});
+        }
+    }
+
     return markup;
+}
+
+const QRegularExpression &MarkdownHighlighter::markdownLinkRe() {
+    static const QRegularExpression re(
+        QStringLiteral("\\[([^\\]]+)\\]\\(((?:\\\\.|\\([^()]*\\)|[^()])+)\\)"));
+    return re;
+}
+
+const QRegularExpression &MarkdownHighlighter::wikiLinkRe() {
+    static const QRegularExpression re(QStringLiteral("\\[\\[([^\\[\\]\\n]+)\\]\\]"));
+    return re;
+}
+
+QString MarkdownHighlighter::wikiLinkAt(const QString &text, int position) {
+    if (position < 0 || position >= text.length())
+        return {};
+    for (const InlineMarkup &item : inlineMarkup(text)) {
+        if (item.kind == InlineKind::WikiLink && position >= item.content.start
+                && position < item.content.start + item.content.length)
+            return text.mid(item.destination.start, item.destination.length).trimmed();
+    }
+    return {};
 }
 
 QString MarkdownHighlighter::linkUrlAt(const QString &text, int position) {

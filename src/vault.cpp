@@ -1,6 +1,7 @@
 #include "vault.h"
 
 #include <QCollator>
+#include <QDirIterator>
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
@@ -537,4 +538,79 @@ void Vault::backup(const QString &filePath, const QString &text, const QString &
     QSaveFile file(QDir(folder).filePath(name));
     if (!file.open(QIODevice::WriteOnly) || file.write(text.toUtf8()) < 0 || !file.commit())
         emit failed(tr("Could not keep a backup of %1.").arg(info.fileName()));
+}
+
+namespace {
+
+// A link's name as a note's file would have it: without the extension
+// Obsidian leaves off, with "/" between folders and no stray slashes.
+QString linkName(const QString &target) {
+    QString name = QDir::cleanPath(target.trimmed());
+    while (name.startsWith(QLatin1Char('/')))
+        name.remove(0, 1);
+    return name;
+}
+
+} // namespace
+
+QString Vault::resolveLink(const QString &target, const QString &fromPath) const {
+    const QString name = linkName(target);
+    if (m_path.isEmpty() || name.isEmpty() || name == QStringLiteral("."))
+        return {};
+    const bool hasExtension = isNoteName(QFileInfo(name).fileName());
+    const QString fromFolder = QFileInfo(fromPath).absolutePath();
+
+    QString best;
+    int bestRank = 0;
+    QDirIterator it(m_path, QDir::Files, QDirIterator::Subdirectories);
+    while (it.hasNext()) {
+        const QString path = it.next();
+        const QString relative = path.mid(m_path.length() + 1);
+        if (relative.startsWith(QLatin1Char('.')) || relative.contains(QStringLiteral("/."))
+                || !isNoteName(it.fileName()))
+            continue;
+        const QString key = hasExtension ? relative
+            : relative.left(relative.length() - QFileInfo(relative).suffix().length() - 1);
+        if (key.compare(name, Qt::CaseInsensitive) != 0
+                && !key.endsWith(QLatin1Char('/') + name, Qt::CaseInsensitive))
+            continue;
+        // Beside the linking note first, then fewest folders down; an exact
+        // case and a .md file win a tie.
+        const int rank = (QFileInfo(path).absolutePath() == fromFolder ? 0 : 1000)
+            + int(relative.count(QLatin1Char('/'))) * 10
+            + (key.endsWith(name) ? 0 : 2)
+            + (QFileInfo(path).suffix().compare(QStringLiteral("md"), Qt::CaseInsensitive) == 0 ? 0 : 1);
+        if (best.isEmpty() || rank < bestRank || (rank == bestRank && path < best)) {
+            best = path;
+            bestRank = rank;
+        }
+    }
+    return best;
+}
+
+QString Vault::createLinkedNote(const QString &target) {
+    const QString name = linkName(target);
+    if (m_path.isEmpty() || name.isEmpty() || name.startsWith(QLatin1Char('.'))
+            || name.contains(QStringLiteral("/.")) || name.contains(QLatin1Char('\\'))) {
+        emit failed(tr("A note can't be named %1.").arg(target.trimmed()));
+        return {};
+    }
+    const QString fileName = isNoteName(QFileInfo(name).fileName()) ? name : name + QStringLiteral(".md");
+    const QString path = QDir(m_path).filePath(fileName);
+    const QString folder = QFileInfo(path).absolutePath();
+    if (!contains(path) || !QDir().mkpath(folder)) {
+        emit failed(tr("Could not create the note %1.").arg(name));
+        return {};
+    }
+    QFile file(path);
+    // NewOnly: a note that turned up meanwhile is never overwritten.
+    if (!QFileInfo::exists(path) && !file.open(QIODevice::WriteOnly | QIODevice::NewOnly)) {
+        emit failed(tr("Could not create the note %1.").arg(name));
+        return {};
+    }
+    file.close();
+    for (QString open = folder; open != m_path && contains(open); open = QFileInfo(open).absolutePath())
+        setExpanded(open, true);
+    rescan();
+    return path;
 }

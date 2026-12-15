@@ -164,5 +164,13 @@
   "Drop to open": "Drop to open",
   "%1 wasn't opened: Alibi opens text files.": "%1 wasn't opened: Alibi opens text files.",
   "%1 weren't opened: Alibi opens text files.": "%1 weren't opened: Alibi opens text files.",
-  "Outside the vault": "Outside the vault"
+  "Outside the vault": "Outside the vault",
+  "Links between notes need a vault.": "Links between notes need a vault.",
+  "There's no heading %1 here.": "There's no heading %1 here.",
+  "Made the note %1.": "Made the note %1.",
+  "%1 isn't there.": "%1 isn't there.",
+  "%1 (a new note)": "%1 (a new note)",
+  "Ctrl+click to open": "Ctrl+click to open",
+  "A note can't be named %1.": "A note can't be named %1.",
+  "Could not create the note %1.": "Could not create the note %1."
 }

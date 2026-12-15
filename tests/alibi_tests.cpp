@@ -1414,6 +1414,42 @@ private slots:
         QCOMPARE(markup.at(2).markers[0].length, 1);
     }
 
+    void findsBareAddressesAndWikiLinks() {
+        // A bare address is a link, without the sentence's punctuation.
+        const QString text = QStringLiteral("See https://example.com/a_b_c, or www.example.org.");
+        QCOMPARE(MarkdownHighlighter::linkUrlAt(text, int(text.indexOf("example.com"))),
+                 QStringLiteral("https://example.com/a_b_c"));
+        QCOMPARE(MarkdownHighlighter::linkUrlAt(text, int(text.indexOf("www")) + 2),
+                 QStringLiteral("www.example.org"));
+        QVERIFY(MarkdownHighlighter::linkUrlAt(text, int(text.indexOf(","))).isEmpty());
+        // Its underscores are not emphasis.
+        for (const auto &item : MarkdownHighlighter::inlineMarkup(text))
+            QCOMPARE(int(item.kind), int(MarkdownHighlighter::InlineKind::Link));
+        // A parenthesis it opened stays; one around it goes.
+        const QString wiki = QStringLiteral("(https://en.wikipedia.org/wiki/Fork_(software))");
+        QCOMPARE(MarkdownHighlighter::linkUrlAt(wiki, 3),
+                 QStringLiteral("https://en.wikipedia.org/wiki/Fork_(software)"));
+        const QString around = QStringLiteral("(see https://example.com)");
+        QCOMPARE(MarkdownHighlighter::linkUrlAt(around, 8), QStringLiteral("https://example.com"));
+        // In code, or a prefix alone, it's not a link.
+        QVERIFY(MarkdownHighlighter::linkUrlAt(QStringLiteral("`https://example.com`"), 3).isEmpty());
+        QVERIFY(MarkdownHighlighter::linkUrlAt(QStringLiteral("https:// x"), 2).isEmpty());
+        // A link whose text is an address keeps its own destination.
+        const QString labelled = QStringLiteral("[https://a.example](https://b.example)");
+        QCOMPARE(MarkdownHighlighter::linkUrlAt(labelled, 3), QStringLiteral("https://b.example"));
+
+        // [[Note]], with a heading or the words it shows.
+        const QString notes = QStringLiteral("go [[Plans#Later]] or [[deep/Ideas|ideas]] or [[ ]]");
+        QCOMPARE(MarkdownHighlighter::wikiLinkAt(notes, int(notes.indexOf("Plans"))),
+                 QStringLiteral("Plans#Later"));
+        QCOMPARE(MarkdownHighlighter::wikiLinkAt(notes, int(notes.indexOf("|ideas")) + 2),
+                 QStringLiteral("deep/Ideas"));
+        QVERIFY(MarkdownHighlighter::wikiLinkAt(notes, int(notes.indexOf("go"))).isEmpty());
+        QVERIFY(MarkdownHighlighter::wikiLinkAt(notes, int(notes.lastIndexOf("[[")) + 2).isEmpty());
+        QVERIFY(MarkdownHighlighter::linkUrlAt(notes, int(notes.indexOf("Plans"))).isEmpty());
+        QVERIFY(MarkdownHighlighter::wikiLinkAt(QStringLiteral("`[[Plans]]`"), 3).isEmpty());
+    }
+
     void findsLinkUrlAtPosition() {
         const QString text = QStringLiteral("Read [site](https://example.com/docs) now");
         const int linkStart = text.indexOf(QStringLiteral("site"));

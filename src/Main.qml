@@ -439,6 +439,103 @@ ApplicationWindow {
         return !backend.draft;
     }
 
+    // Alibi: a heading to go to once the note a [[Note#Heading]] link opens
+    // has loaded.
+    property string pendingHeading: ""
+
+    function goToHeadingNamed(name) {
+        if (!outlineRef || name === "")
+            return false;
+        var wanted = name.trim().toLowerCase();
+        var found = outlineRef.headings(backend.documentText()).find(function(heading) {
+            // A Markdown link may name it as a slug: #my-heading.
+            var title = heading.title.toLowerCase();
+            return title === wanted || title.replace(/\s+/g, "-") === wanted;
+        });
+        if (found)
+            goToHeading(found.position, found.textStart);
+        return !!found;
+    }
+
+    function applyPendingHeading() {
+        var heading = pendingHeading;
+        pendingHeading = "";
+        goToHeadingNamed(heading);
+    }
+
+    // Alibi: Ctrl+click on a [[wiki link]] opens the note it names in a tab
+    // of its own, at its heading when it names one. A note that isn't there
+    // yet is made, as Obsidian does, so linking ahead is a way to write.
+    function followWikiLink(target) {
+        if (!vaultRef || vaultRef.path === "" || vaultRef.problem !== "") {
+            backend.setStatus(qsTr("Links between notes need a vault."));
+            return;
+        }
+        var hash = target.indexOf("#");
+        var name = (hash < 0 ? target : target.slice(0, hash)).trim();
+        var heading = hash < 0 ? "" : target.slice(hash + 1).replace(/^#+/, "").trim();
+        var from = vaultRef.pathFor(backend.fileUrl);
+        pendingHeading = "";
+        if (name === "" || (from !== "" && vaultRef.resolveLink(name, from) === from)) {
+            if (heading !== "" && !goToHeadingNamed(heading))
+                backend.setStatus(qsTr("There's no heading %1 here.").arg(heading));
+            return;
+        }
+        var path = vaultRef.resolveLink(name, from);
+        if (path === "") {
+            path = vaultRef.createLinkedNote(name);
+            if (path === "")
+                return;
+            backend.setStatus(qsTr("Made the note %1.").arg(name));
+        }
+        pendingHeading = heading;
+        openNote(path, true);
+        // A tab that was open already shows without loading again.
+        if (vaultRef.pathFor(backend.fileUrl) === path)
+            applyPendingHeading();
+    }
+
+    // Alibi: Ctrl+click on a link or a bare address. A web address opens in
+    // the browser; a link to a file beside the note, or in the vault, opens
+    // it here when it is a note.
+    function followLink(url) {
+        if (/^www\./i.test(url))
+            url = "https://" + url;
+        if (/^[a-z][a-z0-9+.-]*:/i.test(url) && !/^file:/i.test(url)) {
+            Qt.openUrlExternally(url);
+            return;
+        }
+        if (!vaultRef) {
+            Qt.openUrlExternally(url);
+            return;
+        }
+        var from = vaultRef.pathFor(backend.fileUrl);
+        var isFile = /^file:/i.test(url);
+        var written = isFile ? "" : decodeURIComponent(url);
+        var local = isFile ? vaultRef.pathFor(url) : written.split("#")[0];
+        // A link to a heading of this note.
+        if (!isFile && local === "") {
+            followWikiLink(written);
+            return;
+        }
+        if (!isFile && !local.startsWith("/") && from !== "")
+            local = from.slice(0, from.lastIndexOf("/") + 1) + local;
+        if (vaultRef.exists(local) && vaultRef.isTextFile(local)) {
+            var hash = written.indexOf("#");
+            pendingHeading = hash < 0 ? "" : written.slice(hash + 1);
+            openNote(local, true);
+            if (vaultRef.pathFor(backend.fileUrl) === local)
+                applyPendingHeading();
+        } else if (written !== "" && vaultRef.path !== ""
+                   && vaultRef.resolveLink(written.split("#")[0], from) !== "") {
+            followWikiLink(written);
+        } else if (vaultRef.exists(local)) {
+            Qt.openUrlExternally(vaultRef.urlFor(local));
+        } else {
+            backend.setStatus(qsTr("%1 isn't there.").arg(url));
+        }
+    }
+
     // Alibi: goes to the note whose name was typed for another, putting the
     // one in front back as it was.
     function openConflictingNote() {
@@ -896,6 +993,7 @@ ApplicationWindow {
                 editorFlick.scrollTo(editorFlick.clampContentY(contentY));
                 win.keepCursorOnOpen = -1;
                 win.keepScrollOnOpen = -1;
+                win.applyPendingHeading();
                 return;
             }
             win.keepScrollOnOpen = -1;
@@ -905,6 +1003,7 @@ ApplicationWindow {
                 win.searchMatchIndex = -1;
                 win.updateSearch(false);
             }
+            win.applyPendingHeading();
         }
 
         function onSaveFailed() {
@@ -1551,8 +1650,12 @@ ApplicationWindow {
                     if (event.key === Qt.Key_Return || event.key === Qt.Key_Enter
                             || event.key === Qt.Key_Down || event.key === Qt.Key_Tab) {
                         // A name that can't be had keeps the caret here.
+                        // Down lands below where the caret was, as it does
+                        // between lines of the text.
+                        var column = cursorRectangle.x;
                         if (commit()) {
-                            editor.cursorPosition = 0;
+                            editor.cursorPosition = event.key === Qt.Key_Down
+                                ? editor.positionAt(column, editor.positionToRectangle(0).y + 1) : 0;
                             editor.forceActiveFocus();
                         }
                         event.accepted = true;
@@ -1955,6 +2058,17 @@ ApplicationWindow {
                                && indentListItems(event.key === Qt.Key_Backtab
                                                   || (event.modifiers & Qt.ShiftModifier))) {
                         event.accepted = true;
+                    } else if (event.key === Qt.Key_Up && event.modifiers === Qt.NoModifier
+                               && noteTitle.shown
+                               && cursorRectangle.y <= positionToRectangle(0).y) {
+                        // Alibi: up from the first line goes on into the
+                        // note's name, below where the caret was.
+                        var column = cursorRectangle.x;
+                        deselect();
+                        noteTitle.forceActiveFocus();
+                        noteTitle.deselect();
+                        noteTitle.cursorPosition = noteTitle.positionAt(column);
+                        event.accepted = true;
                     } else if (!commandModifier
                                && (event.key === Qt.Key_PageDown || event.key === Qt.Key_PageUp)) {
                         movePage(event.key === Qt.Key_PageDown ? 1 : -1,
@@ -1984,13 +2098,34 @@ ApplicationWindow {
                 }
 
                 property string hoveredLinkUrl: ""
+                // Alibi: the note a [[wiki link]] under the pointer names, and
+                // whether the vault has it yet.
+                property string hoveredWikiLink: ""
+                property bool hoveredWikiLinkExists: false
+                onHoveredWikiLinkChanged: {
+                    var name = hoveredWikiLink.split("#")[0].trim();
+                    hoveredWikiLinkExists = name === "" || (win.vaultRef !== null
+                        && win.vaultRef.resolveLink(name, win.vaultRef.pathFor(backend.fileUrl)) !== "");
+                }
                 property real linkHoverX: 0
                 property real linkHoverY: 0
+                // Alibi: Ctrl held over a link, which a click then follows.
+                property bool linkReady: false
+
+                function wikiLinkUnder(x, y) {
+                    var position = characterUnder(x, y);
+                    return position < 0 ? "" : backend.wikiLinkAt(position);
+                }
+
+                function linkUrlUnder(x, y) {
+                    var position = characterUnder(x, y);
+                    return position < 0 ? "" : backend.linkUrlAt(position);
+                }
 
                 // positionAt() snaps to the nearest caret, even past the end of a
                 // line, so only count a character the pointer is inside: the one
                 // on either side of that caret, whichever way the text runs.
-                function linkUrlUnder(x, y) {
+                function characterUnder(x, y) {
                     var caret = positionAt(x, y);
                     for (var position = Math.max(0, caret - 1);
                          position <= caret && position < length; ++position) {
@@ -2002,9 +2137,9 @@ ApplicationWindow {
                             ? next.x : box.x + writerFontMetrics.averageCharacterWidth;
                         if (y >= box.y && y < box.y + box.height
                                 && x >= Math.min(box.x, edge) && x < Math.max(box.x, edge))
-                            return backend.linkUrlAt(position);
+                            return position;
                     }
-                    return "";
+                    return -1;
                 }
 
                 // Alibi: where the todo box under the pointer starts (its
@@ -2038,16 +2173,39 @@ ApplicationWindow {
                     anchors.fill: parent
                     acceptedButtons: Qt.NoButton
                     hoverEnabled: true
-                    cursorShape: editor.overTodoBox ? Qt.PointingHandCursor : Qt.IBeamCursor
+                    cursorShape: editor.overTodoBox || editor.linkReady ? Qt.PointingHandCursor : Qt.IBeamCursor
                     onPositionChanged: (mouse) => {
                         editor.linkHoverX = mouse.x;
                         editor.linkHoverY = mouse.y;
                         editor.hoveredLinkUrl = editor.linkUrlUnder(mouse.x, mouse.y);
+                        editor.hoveredWikiLink = editor.wikiLinkUnder(mouse.x, mouse.y);
+                        editor.linkReady = (mouse.modifiers & Qt.ControlModifier)
+                            && (editor.hoveredLinkUrl !== "" || editor.hoveredWikiLink !== "");
                         editor.overTodoBox = editor.todoBoxUnder(mouse.x, mouse.y) >= 0;
                     }
                     onExited: {
                         editor.hoveredLinkUrl = "";
+                        editor.hoveredWikiLink = "";
+                        editor.linkReady = false;
                         editor.overTodoBox = false;
+                    }
+                }
+
+                // Alibi: Ctrl+click follows a link: a web address to the
+                // browser, a [[wiki link]] to its note. A plain click only
+                // puts the caret there, so writing in a link stays easy.
+                TapHandler {
+                    objectName: "linkFollower"
+                    acceptedButtons: Qt.LeftButton
+                    acceptedModifiers: Qt.ControlModifier
+                    onTapped: function(point) {
+                        var x = point.position.x, y = point.position.y;
+                        var wiki = editor.wikiLinkUnder(x, y);
+                        var url = wiki === "" ? editor.linkUrlUnder(x, y) : "";
+                        if (wiki !== "")
+                            win.followWikiLink(wiki);
+                        else if (url !== "")
+                            win.followLink(url);
                     }
                 }
 
@@ -2068,18 +2226,32 @@ ApplicationWindow {
                 }
 
                 ToolTip {
-                    visible: editor.hoveredLinkUrl.length > 0
+                    visible: editor.hoveredLinkUrl.length > 0 || editor.hoveredWikiLink.length > 0
                     x: editor.linkHoverX + 12
                     y: editor.linkHoverY + 20
-                    contentItem: Label {
-                        objectName: "linkTooltipText"
-                        // A destination is document text; AutoText would render
-                        // one that looks like HTML instead of showing it.
-                        textFormat: Text.PlainText
-                        text: editor.hoveredLinkUrl
-                        font.family: backend.editorFont
-                        font.pixelSize: win.scaledSize(12)
-                        elide: Text.ElideMiddle
+                    contentItem: Column {
+                        spacing: 2
+                        Label {
+                            objectName: "linkTooltipText"
+                            width: Math.min(implicitWidth, win.width - 56)
+                            // A destination is document text; AutoText would render
+                            // one that looks like HTML instead of showing it.
+                            textFormat: Text.PlainText
+                            text: editor.hoveredWikiLink !== ""
+                                ? (editor.hoveredWikiLinkExists ? editor.hoveredWikiLink
+                                                                : qsTr("%1 (a new note)").arg(editor.hoveredWikiLink))
+                                : editor.hoveredLinkUrl
+                            font.family: backend.editorFont
+                            font.pixelSize: win.scaledSize(12)
+                            elide: Text.ElideMiddle
+                        }
+                        Label {
+                            objectName: "linkTooltipHint"
+                            textFormat: Text.PlainText
+                            text: qsTr("Ctrl+click to open")
+                            color: win.mutedColor
+                            font.pixelSize: win.scaledSize(11)
+                        }
                     }
                     width: Math.min(implicitWidth, win.width - 32)
                 }

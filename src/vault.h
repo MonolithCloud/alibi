@@ -104,6 +104,13 @@ public:
     // "" or not in the vault), under its own name or the next free one, and
     // returns the copy's path ("" when it could not be copied).
     Q_INVOKABLE QString importFile(const QString &path, const QString &folder);
+    // The note a [[wiki link]] names ("Note", "Folder/Note", "Note.md"), as
+    // Obsidian finds it: by name anywhere in the vault, the one beside the
+    // linking note first, then the one nearest the top. "" when none has it.
+    Q_INVOKABLE QString resolveLink(const QString &target, const QString &fromPath) const;
+    // Creates the note a link names that none has yet, at the vault's top or
+    // in the folders it names, and returns its path ("" if it can't be).
+    Q_INVOKABLE QString createLinkedNote(const QString &target);
     // Whether a file can be opened as a note: a file, not too big for the
     // editor, and text rather than an image or a document (no zero bytes in
     // its first few kilobytes, as tools like grep and git tell them apart).

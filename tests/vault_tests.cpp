@@ -19,6 +19,7 @@
 #include <QTemporaryDir>
 #include <QtTest>
 #include <QMimeData>
+#include <QStyleHints>
 
 #include "backend.h"
 #include "theme.h"
@@ -1439,6 +1440,149 @@ private slots:
         QTRY_VERIFY(!section->isVisible());
 
         QVERIFY2(warnings.isEmpty(), qPrintable(warnings.join(QLatin1Char('\n'))));
+    }
+
+    void resolvesAndCreatesLinkedNotes() {
+        QTemporaryDir dir;
+        SyncthingProvider sync;
+        Vault vault(&sync);
+        vault.setPath(dir.path());
+        QVERIFY(QDir(dir.path()).mkpath(QStringLiteral("deep/er")));
+        QVERIFY(QDir(dir.path()).mkpath(QStringLiteral(".hidden")));
+        const QString top = dir.filePath(QStringLiteral("Plans.md"));
+        const QString deep = dir.filePath(QStringLiteral("deep/Plans.md"));
+        const QString deeper = dir.filePath(QStringLiteral("deep/er/Only.txt"));
+        const QString home = dir.filePath(QStringLiteral("deep/Home.md"));
+        QVERIFY(write(top, "top"));
+        QVERIFY(write(deep, "deep"));
+        QVERIFY(write(deeper, "only"));
+        QVERIFY(write(home, "home"));
+        QVERIFY(write(dir.filePath(QStringLiteral(".hidden/Secret.md")), "x"));
+
+        // By name, case aside: the one beside the linking note first, then
+        // the one nearest the top.
+        QCOMPARE(vault.resolveLink(QStringLiteral("plans"), home), deep);
+        QCOMPARE(vault.resolveLink(QStringLiteral("Plans"), dir.filePath(QStringLiteral("x.md"))), top);
+        // A path picks one; an extension may be written; any kind of note.
+        QCOMPARE(vault.resolveLink(QStringLiteral("deep/Plans"), top), deep);
+        QCOMPARE(vault.resolveLink(QStringLiteral("Plans.md"), home), deep);
+        QCOMPARE(vault.resolveLink(QStringLiteral("Only"), top), deeper);
+        QCOMPARE(vault.resolveLink(QStringLiteral("er/Only"), top), deeper);
+        // Hidden folders and missing notes have nothing.
+        QCOMPARE(vault.resolveLink(QStringLiteral("Secret"), top), QString());
+        QCOMPARE(vault.resolveLink(QStringLiteral("Nowhere"), top), QString());
+        QCOMPARE(vault.resolveLink(QStringLiteral("lans"), top), QString());
+
+        // A missing note is made at the top, or in the folders it names.
+        const QString fresh = vault.createLinkedNote(QStringLiteral("Fresh"));
+        QCOMPARE(fresh, dir.filePath(QStringLiteral("Fresh.md")));
+        QVERIFY(QFileInfo::exists(fresh));
+        const QString nested = vault.createLinkedNote(QStringLiteral("new/Inner"));
+        QCOMPARE(nested, dir.filePath(QStringLiteral("new/Inner.md")));
+        QVERIFY(QFileInfo::exists(nested));
+        // Never outside the vault, nor hidden.
+        QSignalSpy failed(&vault, &Vault::failed);
+        QCOMPARE(vault.createLinkedNote(QStringLiteral("../Out")), QString());
+        QCOMPARE(vault.createLinkedNote(QStringLiteral(".dot")), QString());
+        QCOMPARE(failed.count(), 2);
+        // One that exists is left as it is.
+        QCOMPARE(vault.createLinkedNote(QStringLiteral("Plans")), top);
+        QCOMPARE(read(top), QByteArray("top"));
+    }
+
+    void windowFollowsLinksAndClimbsIntoTheTitle() {
+        QTemporaryDir dir;
+        const QString ideas = dir.filePath(QStringLiteral("Ideas.md"));
+        const QString home = dir.filePath(QStringLiteral("Home.md"));
+        QVERIFY(write(ideas, "# Plans\n\nintro\n\n## Later on\n\nlater text\n"));
+        QVERIFY(write(home, "see [[Ideas#Later on]]\nsecond [[Fresh|a new one]]\n"));
+        SyncthingProvider sync;
+        Vault vault(&sync);
+        vault.setPath(dir.path());
+        TabList tabs;
+        Backend backend;
+        Outline outline;
+
+        QQmlEngine engine;
+        engine.rootContext()->setContextProperty(QStringLiteral("backend"), &backend);
+        Theme folioTheme(QStringLiteral("/nonexistent/theme"), nullptr, QStringLiteral("/bin/false"),
+                         QStringLiteral("/nonexistent/socket"));
+        engine.rootContext()->setContextProperty(QStringLiteral("theme"), &folioTheme);
+        engine.rootContext()->setContextProperty(QStringLiteral("vault"), &vault);
+        engine.rootContext()->setContextProperty(QStringLiteral("tabs"), &tabs);
+        engine.rootContext()->setContextProperty(QStringLiteral("outline"), &outline);
+        QQmlComponent component(&engine, QUrl::fromLocalFile(QFINDTESTDATA("../src/Main.qml")));
+        QVERIFY2(component.isReady(), qPrintable(component.errorString()));
+        QScopedPointer<QObject> object(component.create());
+        auto *window = qobject_cast<QQuickWindow *>(object.data());
+        QVERIFY(window);
+        window->resize(1200, 800);
+        window->show();
+        QVERIFY(QTest::qWaitForWindowExposed(window));
+        auto *title = window->findChild<QQuickItem *>(QStringLiteral("noteTitle"));
+        auto *editor = window->findChild<QQuickItem *>(QStringLiteral("sourceEditor"));
+        QVERIFY(title && editor);
+        QMetaObject::invokeMethod(window, "openNote", Q_ARG(QVariant, home), Q_ARG(QVariant, true));
+        QTRY_COMPARE(tabs.currentPath(), home);
+        QTRY_VERIFY(editor->property("text").toString().startsWith(QStringLiteral("see")));
+
+        // Up from the second line stays in the text; from the first it goes
+        // on into the title, and Down comes back to the first line.
+        editor->forceActiveFocus();
+        const QString text = editor->property("text").toString();
+        editor->setProperty("cursorPosition", text.indexOf(QStringLiteral("second")) + 2);
+        QCOMPARE(editor->property("cursorPosition").toInt(), 25);
+        QTest::keyClick(window, Qt::Key_Up);
+        QVERIFY(editor->hasActiveFocus());
+        QCOMPARE(editor->property("cursorPosition").toInt(), 2);
+        // Below where the caret was (the title's letters are larger), not at
+        // either end.
+        QTest::keyClick(window, Qt::Key_Up);
+        QVERIFY(title->hasActiveFocus());
+        QCOMPARE(title->property("text").toString(), QStringLiteral("Home"));
+        QVERIFY(title->property("cursorPosition").toInt() > 0);
+        QVERIFY(title->property("cursorPosition").toInt() <= 2);
+        QTest::keyClick(window, Qt::Key_Down);
+        QVERIFY(editor->hasActiveFocus());
+        QVERIFY(editor->property("cursorPosition").toInt() > 0);
+        QVERIFY(editor->property("cursorPosition").toInt() <= 2);
+        // Shift+Up selects as ever.
+        QTest::keyClick(window, Qt::Key_Up, Qt::ShiftModifier);
+        QVERIFY(editor->hasActiveFocus());
+
+        const auto ctrlClick = [&](int position) {
+            QRectF box;
+            QMetaObject::invokeMethod(editor, "positionToRectangle", Q_RETURN_ARG(QRectF, box),
+                                      Q_ARG(int, position));
+            const QPointF inside(box.x() + 2, box.y() + box.height() / 2);
+            QTest::mouseClick(window, Qt::LeftButton, Qt::ControlModifier,
+                              editor->mapToScene(inside).toPoint());
+            QTest::qWait(QGuiApplication::styleHints()->mouseDoubleClickInterval() + 50);
+        };
+
+        // A plain click on a link only puts the caret there.
+        const int ideasLink = text.indexOf(QStringLiteral("Ideas"));
+        QTest::mouseClick(window, Qt::LeftButton, {}, editor->mapToScene(QPointF(4, 4)).toPoint());
+        QTest::qWait(QGuiApplication::styleHints()->mouseDoubleClickInterval() + 50);
+        QCOMPARE(tabs.currentPath(), home);
+
+        // Ctrl+click opens the note it names in a tab of its own, at the
+        // heading it names.
+        ctrlClick(ideasLink + 1);
+        QTRY_COMPARE(tabs.currentPath(), ideas);
+        QCOMPARE(tabs.count(), 2);
+        const QString ideasText = read(ideas);
+        QTRY_COMPARE(editor->property("cursorPosition").toInt(), int(ideasText.indexOf("Later on")));
+
+        // A note that isn't there yet is made, and opened.
+        QMetaObject::invokeMethod(window, "openNote", Q_ARG(QVariant, home), Q_ARG(QVariant, false));
+        QTRY_COMPARE(tabs.currentPath(), home);
+        QTRY_VERIFY(editor->property("text").toString().startsWith(QStringLiteral("see")));
+        ctrlClick(text.indexOf(QStringLiteral("a new one")) + 1);
+        const QString fresh = dir.filePath(QStringLiteral("Fresh.md"));
+        QTRY_COMPARE(tabs.currentPath(), fresh);
+        QVERIFY(QFileInfo::exists(fresh));
+        QCOMPARE(read(home), QByteArray("see [[Ideas#Later on]]\nsecond [[Fresh|a new one]]\n"));
     }
 
     void windowOpensDroppedFiles() {

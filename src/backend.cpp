@@ -705,6 +705,20 @@ QString Backend::linkUrlAt(int position) const {
     return MarkdownHighlighter::linkUrlAt(block.text(), clamped - block.position());
 }
 
+// Alibi: the note a [[wiki link]] at position names, as linkUrlAt finds URLs.
+QString Backend::wikiLinkAt(int position) const {
+    if (!m_document)
+        return {};
+
+    const int clamped = qBound(0, position, m_document->characterCount() - 1);
+    const QTextBlock block = m_document->findBlock(clamped);
+    if (!block.isValid() || block.userState() >= MarkdownHighlighter::InsideFence
+            || block.previous().userState() >= MarkdownHighlighter::InsideFence)
+        return {};
+
+    return MarkdownHighlighter::wikiLinkAt(block.text(), clamped - block.position());
+}
+
 int Backend::cursorPositionStep(int position, int direction) const
 {
     if (!m_document || direction == 0)
