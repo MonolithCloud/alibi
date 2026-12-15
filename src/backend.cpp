@@ -42,11 +42,71 @@
 #include "markdownhighlighter.h"
 
 constexpr qreal typoraLineHeightPercent = 140;
+// Alibi: a heading's larger letters fill more of their line already, so its
+// line is tighter than a paragraph's.
+constexpr qreal headingLineHeightPercent = 120;
 
-static QTextBlockFormat lineHeightFormat() {
+static QTextBlockFormat lineHeightFormat(qreal percent = typoraLineHeightPercent) {
     QTextBlockFormat format;
-    format.setLineHeight(typoraLineHeightPercent, QTextBlockFormat::ProportionalHeight);
+    format.setLineHeight(percent, QTextBlockFormat::ProportionalHeight);
     return format;
+}
+
+// The line height of a block, given the fence state of the block before it
+// (as the highlighter keeps it), and the state it leaves for the next one:
+// a heading's outside fenced code, a paragraph's otherwise. The state is
+// worked out here because a freshly inserted text isn't highlighted yet.
+static qreal lineHeightFor(const QString &text, int &fence) {
+    static const QRegularExpression headingRe(QStringLiteral("^ {0,3}#{1,6}(?:[ \\t]|$)"));
+    if (fence >= MarkdownHighlighter::InsideFence) {
+        const int inside = fence - MarkdownHighlighter::InsideFence;
+        if (MarkdownHighlighter::closesFence(text, inside / 2 + 3,
+                                             inside % 2 ? QLatin1Char('~') : QLatin1Char('`')))
+            fence = MarkdownHighlighter::Prose;
+        return typoraLineHeightPercent;
+    }
+    const int opening = MarkdownHighlighter::openingFenceLength(text);
+    if (opening > 0) {
+        const bool tildes = text.trimmed().startsWith(QLatin1Char('~'));
+        fence = MarkdownHighlighter::InsideFence + (opening - 3) * 2 + (tildes ? 1 : 0);
+        return typoraLineHeightPercent;
+    }
+    return headingRe.match(text).hasMatch() ? headingLineHeightPercent : typoraLineHeightPercent;
+}
+
+static int fenceBefore(const QTextBlock &block) {
+    const QTextBlock previous = block.previous();
+    return previous.isValid() ? qMax(0, previous.userState()) : int(MarkdownHighlighter::Prose);
+}
+
+static bool hasLineHeight(const QTextBlock &block, qreal percent) {
+    const QTextBlockFormat format = block.blockFormat();
+    return format.lineHeightType() == QTextBlockFormat::ProportionalHeight && format.lineHeight() == percent;
+}
+
+// Whether any block in [start, end] has neither height, as one Qt made
+// itself would.
+static bool lineHeightsMissing(QTextDocument *document, int start, int end) {
+    for (QTextBlock block = document->findBlock(start);
+         block.isValid() && block.position() <= end; block = block.next()) {
+        if (!hasLineHeight(block, typoraLineHeightPercent) && !hasLineHeight(block, headingLineHeightPercent))
+            return true;
+    }
+    return false;
+}
+
+// Gives each block in [start, end] its line height, through cursor (whose
+// edit block the caller holds).
+static void setLineHeights(QTextCursor &cursor, QTextDocument *document, int start, int end) {
+    QTextBlock block = document->findBlock(start);
+    int fence = fenceBefore(block);
+    for (; block.isValid() && block.position() <= end; block = block.next()) {
+        const qreal percent = lineHeightFor(block.text(), fence);
+        if (hasLineHeight(block, percent))
+            continue;
+        cursor.setPosition(block.position());
+        cursor.mergeBlockFormat(lineHeightFormat(percent));
+    }
 }
 const QString lastSaveDirectorySetting = QStringLiteral("file/lastSaveDirectory");
 const QString textZoomSetting = QStringLiteral("text/zoom");
@@ -792,7 +852,13 @@ void Backend::replaceRange(int start, int end, const QString &text) {
     cursor.beginEditBlock();
     cursor.setPosition(qBound(0, start, last));
     cursor.setPosition(qBound(0, end, last), QTextCursor::KeepAnchor);
+    const int from = cursor.selectionStart();
     cursor.insertText(text);
+    // Alibi: the lines it touched get a heading's or a paragraph's height in
+    // the same step, so one undo takes back both.
+    m_formattingTypography = true;
+    setLineHeights(cursor, m_document, from, cursor.position());
+    m_formattingTypography = false;
     cursor.endEditBlock();
 }
 
@@ -941,6 +1007,8 @@ void Backend::loadDocumentText(const QString &text) {
     cursor.removeSelectedText();
     cursor.setBlockFormat(lineHeightFormat());
     cursor.insertText(text);
+    if (text.contains(QLatin1Char('#')))
+        setLineHeights(cursor, m_document, 0, m_document->characterCount() - 1);
     cursor.endEditBlock();
     m_document->setUndoRedoEnabled(undoEnabled);
     m_lastDocumentText = text;
@@ -1556,6 +1624,9 @@ void Backend::applyDocumentTypography() {
     QTextCursor cursor(m_document);
     cursor.select(QTextCursor::Document);
     cursor.mergeBlockFormat(lineHeightFormat());
+    cursor.beginEditBlock();
+    setLineHeights(cursor, m_document, 0, m_document->characterCount() - 1);
+    cursor.endEditBlock();
     m_formattingTypography = false;
 
     m_document->setUndoRedoEnabled(undoEnabled);
@@ -1575,25 +1646,18 @@ void Backend::reapplyTypographyToChange() {
     // Blocks that already have it are left alone: an undo brings their format
     // back with the text, and merging anyway would push a command that clears
     // the redo stack.
-    bool needed = false;
-    for (QTextBlock block = m_document->findBlock(start);
-         block.isValid() && block.position() <= end; block = block.next()) {
-        const QTextBlockFormat format = block.blockFormat();
-        if (format.lineHeightType() != QTextBlockFormat::ProportionalHeight
-                || format.lineHeight() != typoraLineHeightPercent) {
-            needed = true;
-            break;
-        }
-    }
-    if (!needed)
+    // Alibi: only a line with no proper height at all is set here. Qt keeps
+    // a character typed or deleted out of any edit block, so a format joined
+    // to one is an undo step of its own that changes no text: a line that
+    // becomes or stops being a heading as it is typed gets its height from
+    // the next edit Alibi makes itself (Enter, a paste), in replaceRange.
+    if (!lineHeightsMissing(m_document, start, end))
         return;
 
     m_formattingTypography = true;
     QTextCursor cursor(m_document);
     cursor.joinPreviousEditBlock();
-    cursor.setPosition(start);
-    cursor.setPosition(end, QTextCursor::KeepAnchor);
-    cursor.mergeBlockFormat(lineHeightFormat());
+    setLineHeights(cursor, m_document, start, end);
     cursor.endEditBlock();
     m_formattingTypography = false;
 }

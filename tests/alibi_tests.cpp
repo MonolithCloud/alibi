@@ -613,7 +613,7 @@ private slots:
         QTemporaryDir directory;
         QVERIFY(directory.isValid());
         const QString path = directory.filePath(QStringLiteral("notes.md"));
-        const QByteArray contents("# Title\n\nSome **bold** text\n\n```\ncode\n```\n");
+        const QByteArray contents("# Title\n\nSome **bold** text\n\n```\n# not a heading\n```\n");
         QFile file(path);
         QVERIFY(file.open(QIODevice::WriteOnly));
         QCOMPARE(file.write(contents), qint64(contents.size()));
@@ -651,11 +651,51 @@ private slots:
         QCOMPARE(editor->property("text").toString(), QString::fromUtf8(contents));
         QVERIFY(!document->isUndoAvailable());
         QCOMPARE(editor->property("cursorPosition").toInt(), 0);
+        // Headings have tighter lines than the rest; a "#" in code is code.
         for (QTextBlock block = document->begin(); block.isValid(); block = block.next()) {
             QCOMPARE(block.blockFormat().lineHeightType(), int(QTextBlockFormat::ProportionalHeight));
-            QCOMPARE(block.blockFormat().lineHeight(), qreal(140));
+            QCOMPARE(block.blockFormat().lineHeight(),
+                     qreal(block.text() == QStringLiteral("# Title") ? 120 : 140));
         }
         QVERIFY(editor->flags().testFlag(QQuickItem::ItemObservesViewport));
+
+        // A line made a heading by typing gets the heading's line with the
+        // Enter that follows, as one step to undo with it.
+        const int some = int(contents.indexOf("Some"));
+        const auto lineAt = [&](int position) { return document->findBlock(position).blockFormat().lineHeight(); };
+        const auto text = [&] { return editor->property("text").toString(); };
+        editor->setProperty("cursorPosition", some);
+        QTest::keyClick(window, Qt::Key_NumberSign);
+        QTest::keyClick(window, Qt::Key_Space);
+        QCOMPARE(lineAt(some), qreal(140));
+        editor->setProperty("cursorPosition", int(contents.indexOf(" text")) + 2);
+        QTest::keyClick(window, Qt::Key_Return);
+        QCOMPARE(lineAt(some), qreal(120));
+        QCOMPARE(lineAt(editor->property("cursorPosition").toInt()), qreal(140));
+        // Every undo changes the text: none is spent on a line height alone.
+        while (document->isUndoAvailable()) {
+            const QString before = text();
+            QTest::keyClick(window, Qt::Key_Z, Qt::ControlModifier);
+            QVERIFY(text() != before);
+        }
+        QCOMPARE(text(), QString::fromUtf8(contents));
+        QCOMPARE(lineAt(some), qreal(140));
+
+        // So does one that stops being a heading.
+        editor->setProperty("cursorPosition", 2);
+        QTest::keyClick(window, Qt::Key_Backspace);
+        QTest::keyClick(window, Qt::Key_Backspace);
+        QCOMPARE(text().left(5), QStringLiteral("Title"));
+        QCOMPARE(lineAt(0), qreal(120));
+        QTest::keyClick(window, Qt::Key_End);
+        QTest::keyClick(window, Qt::Key_Return);
+        QCOMPARE(lineAt(0), qreal(140));
+        while (document->isUndoAvailable()) {
+            const QString before = text();
+            QTest::keyClick(window, Qt::Key_Z, Qt::ControlModifier);
+            QVERIFY(text() != before);
+        }
+        QCOMPARE(text(), QString::fromUtf8(contents));
 
         // A shorter file replaces all of the longer one.
         const QString shortPath = directory.filePath(QStringLiteral("short.md"));
