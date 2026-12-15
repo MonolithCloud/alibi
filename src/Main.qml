@@ -1810,15 +1810,17 @@ ApplicationWindow {
                     var todoNext = AlibiEditing.todoContinuation(line);
                     if (todoNext !== null) {
                         if (todoNext === "")
-                            EditorMutations.replaceRange(editor, lineStart, end, "\n");
+                            EditorMutations.replaceRange(editor, lineStart, end, "");
                         else
                             replaceSelectionWith("\n" + todoNext);
                         return;
                     }
                     var match = line.match(/^(\s*)([-+*]|\d+[.)]|>+)\s+(.*)$/);
                     if (match) {
+                        // Alibi: an empty item ends the list where it stands,
+                        // the caret staying on its line.
                         if (match[3].length === 0) {
-                            EditorMutations.replaceRange(editor, lineStart, end, "\n");
+                            EditorMutations.replaceRange(editor, lineStart, end, "");
                         } else {
                             var marker = match[2];
                             if (/^\d/.test(marker))
@@ -1827,21 +1829,9 @@ ApplicationWindow {
                         }
                         return;
                     }
-                    // A new paragraph stands apart from the one above it by a
-                    // blank line, which is the second break here. A line that
-                    // is already blank has nothing to stand apart from, so
-                    // that break would only be a gap nobody asked for.
-                    // The break lands on what the selection leaves behind, which
-                    // is not the caret's line when it was dragged right to left.
-                    var head = docText.slice(lineStart, start);
-                    var lineEnd = docText.indexOf("\n", end);
-                    var rest = lineEnd < 0 ? docText.slice(end)
-                                           : docText.slice(end, lineEnd);
-                    if (/^\s*$/.test(head) && /^\s*$/.test(rest)) {
-                        replaceSelectionWith("\n");
-                        return;
-                    }
-                    replaceSelectionWith("\n\n");
+                    // Alibi: one break, as other editors write it; a blank
+                    // line between paragraphs is the writer's own Return.
+                    replaceSelectionWith("\n");
                 }
 
                 // Tab nests the list items the caret or selection touches four
@@ -1977,56 +1967,6 @@ ApplicationWindow {
                         cursorPosition = target;
                 }
 
-                function deleteParagraphBreakBehindCursor() {
-                    if (selectionStart !== selectionEnd || cursorPosition < 2)
-                        return false;
-
-                    // getText reads just the two characters, where text would
-                    // copy the whole document on every Backspace.
-                    if (getText(cursorPosition - 2, cursorPosition) !== "\n\n")
-                        return false;
-
-                    var start = cursorPosition - 2;
-                    var docText = text;
-                    var lineEnd = docText.indexOf("\n", cursorPosition);
-                    var line = lineEnd < 0 ? docText.slice(cursorPosition)
-                                           : docText.slice(cursorPosition, lineEnd);
-                    // Something on the caret's line and the pair above it is a
-                    // paragraph break and nothing else, either the one Return
-                    // wrote to end a paragraph or the one the writer is now
-                    // closing to join what it separates. Both breaks go.
-                    if (/^\s*$/.test(line)) {
-                        // On a blank line Return writes a single break, so up
-                        // here the pair may be that break and one that was
-                        // already in the document. Above a blank line Return
-                        // writes a single break too, and so wrote neither of
-                        // these.
-                        var aboveStart = start > 0 ? docText.lastIndexOf("\n", start - 1) + 1 : 0;
-                        var above = docText.slice(aboveStart, start);
-                        if (/^\s*$/.test(above))
-                            return false;
-                        // Past that the two Returns leave the same text and the
-                        // same caret, and no reading of either says which was
-                        // pressed. What decides instead is that the gap is left
-                        // standing: both breaks go only while a blank line of
-                        // it survives them. The end of the document below the
-                        // caret leaves it none...
-                        if (lineEnd < 0)
-                            return false;
-                        // ...and so does the next paragraph, which the pair
-                        // would otherwise be pulled up against.
-                        var belowEnd = docText.indexOf("\n", lineEnd + 1);
-                        var below = belowEnd < 0 ? docText.slice(lineEnd + 1)
-                                                 : docText.slice(lineEnd + 1, belowEnd);
-                        if (!/^\s*$/.test(below))
-                            return false;
-                    }
-
-                    remove(start, cursorPosition);
-                    cursorPosition = start;
-                    return true;
-                }
-
                 Keys.priority: Keys.BeforeItem
                 Keys.onPressed: function(event) {
                     var pasteKey = (event.key === Qt.Key_V)
@@ -2052,9 +1992,6 @@ ApplicationWindow {
                     var commandModifier = event.modifiers & (Qt.ControlModifier | Qt.AltModifier | Qt.MetaModifier);
                     if (returnKey && !commandModifier) {
                         smartReturn(event.modifiers & Qt.ShiftModifier);
-                        event.accepted = true;
-                    } else if (!commandModifier && event.key === Qt.Key_Backspace
-                               && deleteParagraphBreakBehindCursor()) {
                         event.accepted = true;
                     } else if (event.matches(StandardKey.MoveToNextChar)) {
                         moveCursorVisibly(1);

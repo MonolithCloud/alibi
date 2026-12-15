@@ -10,7 +10,7 @@ The sections below still describe Omawrite's behaviour and are updated as Alibi 
 - **Vault:** one folder holds every note (set in `~/.config/Omacom/alibi.conf`, `[vault] path=`; `ALIBI_VAULT` overrides it for one run). A sidebar on the left shows its notes and folders.
 - **Tabs:** notes open in tabs, which come back on the next start.
 - **Outline:** the headings of the note in front, on the right.
-- **Writing helpers:** todos continue on Enter, `Ctrl+Enter` adds or ticks a box, `Ctrl+Alt+1…6` sets a heading level.
+- **Writing helpers:** Enter writes one line break, as other editors do (lists and todos carry on; an empty item ends them), `Ctrl+Enter` adds or ticks a box, `Ctrl+Alt+1…6` sets a heading level.
 - **Sync:** Syncthing's state in the footer; conflict copies (`*.sync-conflict-*`) listed under their note. The sync tool sits behind `SyncProvider` (`src/syncprovider.h`), so it can be replaced.
 - **Safety net:** removed notes go to `.alibi/trash/`, text about to be replaced is copied to `.alibi/backups/` (keep `.alibi` out of sync).
 

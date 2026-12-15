@@ -1707,7 +1707,7 @@ private slots:
         QTest::keyClick(window, Qt::Key_Return);
         QCOMPARE(text(), QStringLiteral("- [x] milk\n- [ ] "));
         QTest::keyClick(window, Qt::Key_Return);
-        QCOMPARE(text(), QStringLiteral("- [x] milk\n\n"));
+        QCOMPARE(text(), QStringLiteral("- [x] milk\n"));
         put(QStringLiteral("  3. [ ] three"), 14);
         QTest::keyClick(window, Qt::Key_Return);
         QCOMPARE(text(), QStringLiteral("  3. [ ] three\n  4. [ ] "));
