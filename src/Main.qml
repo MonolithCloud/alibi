@@ -693,6 +693,24 @@ ApplicationWindow {
         onActivated: win.cycleTab(-1)
     }
 
+    // Alibi: the tab in front moves along the row, as in a browser.
+    function moveTab(step) {
+        if (tabsRef && tabsRef.current >= 0)
+            tabsRef.move(tabsRef.current, tabsRef.current + step);
+    }
+
+    Shortcut {
+        sequence: "Ctrl+Shift+PgDown"
+        enabled: win.tabbed
+        onActivated: win.moveTab(1)
+    }
+
+    Shortcut {
+        sequence: "Ctrl+Shift+PgUp"
+        enabled: win.tabbed
+        onActivated: win.moveTab(-1)
+    }
+
     // Ctrl+1 to Ctrl+8 go to that tab, Ctrl+9 to the last, as in a browser.
     Shortcut { sequence: "Ctrl+1"; enabled: win.tabbed; onActivated: win.showTab(0) }
     Shortcut { sequence: "Ctrl+2"; enabled: win.tabbed; onActivated: win.showTab(1) }

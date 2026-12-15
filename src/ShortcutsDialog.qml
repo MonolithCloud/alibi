@@ -27,6 +27,7 @@ Dialog {
         { key: "Ctrl+Shift+T", desc: qsTr("Reopen Closed Tab") },
         { key: "Ctrl+Tab / Ctrl+PgDown", desc: qsTr("Next Tab") },
         { key: "Ctrl+Shift+Tab / Ctrl+PgUp", desc: qsTr("Previous Tab") },
+        { key: "Ctrl+Shift+PgDown / PgUp", desc: qsTr("Move Tab Right / Left") },
         { key: "Ctrl+1 … Ctrl+9", desc: qsTr("Go to Tab") },
         { key: "Ctrl+Click", desc: qsTr("Open a Note in a New Tab") },
         { key: "F2 / Delete", desc: qsTr("Rename or Trash a Note in the List") },

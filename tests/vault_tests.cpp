@@ -611,6 +611,141 @@ private slots:
         QCOMPARE(later.current(), 0);
     }
 
+    void tabsMoveAlongTheRow() {
+        QTemporaryDir dir;
+        QStringList paths;
+        for (const char *name : {"a.md", "b.md", "c.md", "d.md"}) {
+            paths << dir.filePath(QString::fromLatin1(name));
+            QVERIFY(write(paths.last(), ""));
+        }
+        TabList tabs;
+        for (const QString &path : paths)
+            tabs.add(path);
+        tabs.setCurrent(1);
+        tabs.remember(1, 5, 40);
+
+        // The tab in front goes along, caret and all.
+        QSignalSpy moves(&tabs, &QAbstractItemModel::rowsMoved);
+        tabs.move(1, 3);
+        QCOMPARE(moves.size(), 1);
+        QCOMPARE(tabs.paths(), (QStringList{paths[0], paths[2], paths[3], paths[1]}));
+        QCOMPARE(tabs.current(), 3);
+        QCOMPARE(tabs.cursorAt(3), 5);
+        // Another tab passing it leaves it in front, one place over.
+        tabs.move(0, 3);
+        QCOMPARE(tabs.paths(), (QStringList{paths[2], paths[3], paths[1], paths[0]}));
+        QCOMPARE(tabs.currentPath(), paths[1]);
+        tabs.move(3, 0);
+        QCOMPARE(tabs.currentPath(), paths[1]);
+        QCOMPARE(tabs.current(), 3);
+        // Out of range, or nowhere: nothing happens.
+        tabs.move(0, 4);
+        tabs.move(-1, 0);
+        tabs.move(2, 2);
+        QCOMPARE(moves.size(), 3);
+
+        // The new order is the one that comes back.
+        TabList again;
+        again.load();
+        QCOMPARE(again.paths(), tabs.paths());
+        QCOMPARE(again.current(), 3);
+    }
+
+    void windowDragsTabsAlongTheRow() {
+        QTemporaryDir dir;
+        const QString a = dir.filePath(QStringLiteral("a.md")), b = dir.filePath(QStringLiteral("b.md")),
+                      c = dir.filePath(QStringLiteral("a much longer name.md"));
+        QVERIFY(write(a, "first\n") && write(b, "second\n") && write(c, "third\n"));
+        SyncthingProvider sync;
+        Vault vault(&sync);
+        vault.setPath(dir.path());
+        TabList tabs;
+        Backend backend;
+
+        QQmlEngine engine;
+        QStringList warnings;
+        connect(&engine, &QQmlEngine::warnings, this, [&](const QList<QQmlError> &errors) {
+            for (const QQmlError &error : errors)
+                warnings << error.toString();
+        });
+        engine.rootContext()->setContextProperty(QStringLiteral("backend"), &backend);
+        Theme folioTheme(QStringLiteral("/nonexistent/theme"), nullptr, QStringLiteral("/bin/false"),
+                         QStringLiteral("/nonexistent/socket"));
+        engine.rootContext()->setContextProperty(QStringLiteral("theme"), &folioTheme);
+        engine.rootContext()->setContextProperty(QStringLiteral("vault"), &vault);
+        engine.rootContext()->setContextProperty(QStringLiteral("tabs"), &tabs);
+        QQmlComponent component(&engine, QUrl::fromLocalFile(QFINDTESTDATA("../src/Main.qml")));
+        QVERIFY2(component.isReady(), qPrintable(component.errorString()));
+        QScopedPointer<QObject> object(component.create());
+        auto *window = qobject_cast<QQuickWindow *>(object.data());
+        QVERIFY(window);
+        window->resize(1200, 800);
+        window->show();
+        QVERIFY(QTest::qWaitForWindowExposed(window));
+
+        for (const QString &path : {a, b, c})
+            QMetaObject::invokeMethod(window, "openNote", Q_ARG(QVariant, path), Q_ARG(QVariant, true));
+        QCOMPARE(tabs.paths(), (QStringList{a, b, c}));
+        QMetaObject::invokeMethod(window, "showTab", Q_ARG(QVariant, 0));
+        QCOMPARE(tabs.current(), 0);
+
+        auto *strip = window->findChild<QQuickItem *>(QStringLiteral("tabStrip"));
+        QVERIFY(strip);
+        const auto tabAt = [&](int index) {
+            QQuickItem *item = nullptr;
+            QMetaObject::invokeMethod(strip, "itemAtIndex", Q_RETURN_ARG(QQuickItem *, item), Q_ARG(int, index));
+            return item;
+        };
+        const auto spot = [&](int index, qreal along) {
+            QQuickItem *item = tabAt(index);
+            return item ? item->mapToScene(QPointF(item->width() * along, item->height() / 2)).toPoint() : QPoint();
+        };
+        const auto drag = [&](QPoint from, QPoint to) {
+            QTest::mousePress(window, Qt::LeftButton, {}, from);
+            for (int step = 1; step <= 10; ++step) {
+                QTest::mouseMove(window, from + (to - from) * step / 10);
+                QTest::qWait(10);
+            }
+            QTest::mouseRelease(window, Qt::LeftButton, {}, to);
+            QTest::qWait(200);
+        };
+
+        // The front tab, held near its left edge, dragged past the middle of
+        // the long one: it ends up last, still in front, the note unchanged.
+        QQuickItem *front = tabAt(0);
+        drag(spot(0, 0.2), spot(2, 0.75) + QPoint(int(front->width() * 0.2), 0));
+        QCOMPARE(tabs.paths(), (QStringList{b, c, a}));
+        QCOMPARE(tabs.current(), 2);
+        QCOMPARE(backend.fileUrl(), QUrl::fromLocalFile(a));
+        // It settles back into its place.
+        QTRY_COMPARE(front->childItems().constLast()->x(), 0.0);
+
+        // A short drag, not as far as a neighbour's middle, moves nothing and
+        // doesn't switch tabs either.
+        drag(spot(0, 0.5), spot(0, 0.5) + QPoint(30, 0));
+        QCOMPARE(tabs.paths(), (QStringList{b, c, a}));
+        QCOMPARE(tabs.current(), 2);
+
+        // A plain click still picks the tab.
+        QTest::mouseClick(window, Qt::LeftButton, {}, spot(0, 0.5));
+        QTRY_COMPARE(tabs.current(), 0);
+        QCOMPARE(backend.fileUrl(), QUrl::fromLocalFile(b));
+
+        // From the keyboard, with the caret in the text.
+        auto *editor = window->findChild<QQuickItem *>(QStringLiteral("sourceEditor"));
+        QVERIFY(editor);
+        editor->forceActiveFocus();
+        QTest::keyClick(window, Qt::Key_PageDown, Qt::ControlModifier | Qt::ShiftModifier);
+        QCOMPARE(tabs.paths(), (QStringList{c, b, a}));
+        QCOMPARE(tabs.current(), 1);
+        QTest::keyClick(window, Qt::Key_PageUp, Qt::ControlModifier | Qt::ShiftModifier);
+        QTest::keyClick(window, Qt::Key_PageUp, Qt::ControlModifier | Qt::ShiftModifier);
+        QCOMPARE(tabs.paths(), (QStringList{b, c, a}));
+        QCOMPARE(tabs.current(), 0);
+
+        QVERIFY2(warnings.isEmpty(), qPrintable(warnings.join(QLatin1Char('\n'))));
+    }
+
     void windowSwitchesBetweenTabs() {
         QTemporaryDir dir;
         const QString a = dir.filePath(QStringLiteral("a.md")), b = dir.filePath(QStringLiteral("b.md"));

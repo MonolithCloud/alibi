@@ -43,6 +43,9 @@ public:
     // Closes a tab. When it was in front, the one to its right (or left)
     // takes its place.
     Q_INVOKABLE void remove(int index);
+    // Moves a tab to another place in the row, as dragging it does; the tab
+    // in front stays in front wherever it goes.
+    Q_INVOKABLE void move(int from, int to);
     // The most recently closed note, which is also forgotten as closed.
     Q_INVOKABLE QString takeClosed();
     Q_INVOKABLE void remember(int index, int cursor, qreal scroll);

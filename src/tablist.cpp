@@ -133,6 +133,26 @@ void TabList::remove(int index) {
     save();
 }
 
+void TabList::move(int from, int to) {
+    const int last = int(m_tabs.size()) - 1;
+    if (from < 0 || from > last || to < 0 || to > last || from == to)
+        return;
+    // Qt counts the destination before the move: one past `to` going right.
+    beginMoveRows({}, from, from, {}, to > from ? to + 1 : to);
+    m_tabs.move(from, to);
+    endMoveRows();
+    const int before = m_current;
+    if (m_current == from)
+        m_current = to;
+    else if (from < m_current && m_current <= to)
+        --m_current;
+    else if (to <= m_current && m_current < from)
+        ++m_current;
+    if (m_current != before)
+        emit currentChanged();
+    save();
+}
+
 QString TabList::takeClosed() {
     while (!m_closed.isEmpty()) {
         const QString path = m_closed.takeLast();
