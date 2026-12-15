@@ -82,6 +82,7 @@ Item {
         case "tailnet": return circle(12, 5, 2.5) + circle(5, 18, 2.5) + circle(19, 18, 2.5) + "M10.8 7.2L6.2 15.8M13.2 7.2l4.6 8.6M7.5 18h9"
         // Alibi's own, drawn on the same grid and stroke.
         case "note-new": return page() + "M12 11v6M9 14h6"
+        case "note-open": return page() + "M8.5 14h6M12 11.5l2.5 2.5-2.5 2.5"
         case "folder-new": return folderBox() + "M12 10.5v6M9 13.5h6"
         case "settings": return "M4 7h9M17 7h3M4 17h3M11 17h9" + circle(15, 7, 2) + circle(9, 17, 2)
         case "warning": return "M12 4l9 16H3zM12 10v4M12 16.5v1.5"

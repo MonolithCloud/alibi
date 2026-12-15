@@ -360,21 +360,29 @@ QString Vault::createFolder(const QString &parentFolder) {
     return path;
 }
 
-QString Vault::rename(const QString &path, const QString &newName) {
+QString Vault::renameTarget(const QString &path, const QString &newName) const {
     const QFileInfo info(path);
     QString name = newName.trimmed();
     static const QRegularExpression forbidden(QStringLiteral("[/\\x00-\\x1f\\x7f]"));
     if (name.isEmpty() || name == QStringLiteral(".") || name == QStringLiteral("..") || name.contains(forbidden)
-        || name.startsWith(QLatin1Char('.'))) {
-        emit failed(tr("\"%1\" can't be used as a name.").arg(name));
+        || name.startsWith(QLatin1Char('.')))
         return {};
-    }
     // A note keeps its kind: a name typed without an extension takes the old one.
     if (!info.isDir() && !isNoteName(name))
         name += QLatin1Char('.') + info.suffix();
+    return info.dir().filePath(name);
+}
+
+QString Vault::rename(const QString &path, const QString &newName) {
+    const QFileInfo info(path);
+    const QString target = renameTarget(path, newName);
+    if (target.isEmpty()) {
+        emit failed(tr("\"%1\" can't be used as a name.").arg(newName.trimmed()));
+        return {};
+    }
+    const QString name = QFileInfo(target).fileName();
     if (name == info.fileName())
         return path;
-    const QString target = info.dir().filePath(name);
     // A name that differs only in case is the same file on some filesystems,
     // and the phone may be one of them.
     if (QFileInfo::exists(target) && name.compare(info.fileName(), Qt::CaseInsensitive) != 0) {
@@ -391,6 +399,27 @@ QString Vault::rename(const QString &path, const QString &newName) {
     }
     rescan();
     return target;
+}
+
+QString Vault::importFile(const QString &path, const QString &folder) {
+    const QFileInfo info(path);
+    if (!info.isFile()) {
+        emit failed(tr("Could not find %1.").arg(info.fileName()));
+        return {};
+    }
+    const QString target = contains(folder) && QFileInfo(folder).isDir() ? folder : m_path;
+    const QString suffix = info.suffix().isEmpty() ? QString() : QLatin1Char('.') + info.suffix();
+    const QString copy = QDir(target).filePath(uniqueName(target, info.completeBaseName(), suffix));
+    if (!QFile::copy(path, copy)) {
+        emit failed(tr("Could not copy %1 into the vault.").arg(info.fileName()));
+        return {};
+    }
+    // The copy is the vault's own: writable even when the original was not.
+    QFile::setPermissions(copy, QFile::permissions(copy) | QFileDevice::WriteOwner | QFileDevice::ReadOwner);
+    if (target != m_path)
+        setExpanded(target, true);
+    rescan();
+    return copy;
 }
 
 QString Vault::move(const QString &path, const QString &folder) {

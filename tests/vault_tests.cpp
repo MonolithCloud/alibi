@@ -1186,6 +1186,228 @@ private slots:
         QVERIFY2(warnings.isEmpty(), qPrintable(warnings.join(QLatin1Char('\n'))));
     }
 
+    void renameTargetsAndImports() {
+        QTemporaryDir dir;
+        SyncthingProvider sync;
+        Vault vault(&sync);
+        vault.setPath(dir.path());
+        QVERIFY(write(dir.filePath(QStringLiteral("Ideas.md")), "ideas"));
+        const QString note = dir.filePath(QStringLiteral("note.md"));
+        QVERIFY(write(note, "x"));
+
+        // Where a rename would go, as rename() works it out; "" for names
+        // that can't be had. A draft, not on disk yet, works the same.
+        QCOMPARE(vault.renameTarget(note, QStringLiteral("Plans")), dir.filePath(QStringLiteral("Plans.md")));
+        QCOMPARE(vault.renameTarget(note, QStringLiteral(" Plans.txt ")), dir.filePath(QStringLiteral("Plans.txt")));
+        QCOMPARE(vault.renameTarget(dir.filePath(QStringLiteral("draft.md")), QStringLiteral("Ideas")),
+                 dir.filePath(QStringLiteral("Ideas.md")));
+        for (const char *bad : {"", "  ", ".hidden", "a/b", ".."})
+            QVERIFY2(vault.renameTarget(note, QString::fromLatin1(bad)).isEmpty(), bad);
+
+        // A file from elsewhere comes in under its own name, or the next free one.
+        QTemporaryDir elsewhere;
+        const QString outside = elsewhere.filePath(QStringLiteral("Ideas.md"));
+        QVERIFY(write(outside, "from outside"));
+        QFile::setPermissions(outside, QFileDevice::ReadOwner);
+        const QString copy = vault.importFile(outside, QString());
+        QCOMPARE(copy, dir.filePath(QStringLiteral("Ideas 2.md")));
+        QCOMPARE(read(copy), QByteArray("from outside"));
+        QVERIFY(QFileInfo(copy).isWritable());
+        QVERIFY(QFileInfo::exists(outside));
+        QVERIFY(vault.rowOf(copy) >= 0);
+        QSignalSpy failed(&vault, &Vault::failed);
+        QVERIFY(vault.importFile(elsewhere.filePath(QStringLiteral("gone.md")), QString()).isEmpty());
+        QCOMPARE(failed.size(), 1);
+    }
+
+    void windowTitleSaysWhyANameWontDo() {
+        QTemporaryDir dir;
+        const QString ideas = dir.filePath(QStringLiteral("Ideas.md"));
+        QVERIFY(write(ideas, "the ideas\n"));
+        SyncthingProvider sync;
+        Vault vault(&sync);
+        vault.setPath(dir.path());
+        TabList tabs;
+        Backend backend;
+
+        QQmlEngine engine;
+        QStringList warnings;
+        connect(&engine, &QQmlEngine::warnings, this, [&](const QList<QQmlError> &errors) {
+            for (const QQmlError &error : errors)
+                warnings << error.toString();
+        });
+        engine.rootContext()->setContextProperty(QStringLiteral("backend"), &backend);
+        Theme folioTheme(QStringLiteral("/nonexistent/theme"), nullptr, QStringLiteral("/bin/false"),
+                         QStringLiteral("/nonexistent/socket"));
+        engine.rootContext()->setContextProperty(QStringLiteral("theme"), &folioTheme);
+        engine.rootContext()->setContextProperty(QStringLiteral("vault"), &vault);
+        engine.rootContext()->setContextProperty(QStringLiteral("tabs"), &tabs);
+        QQmlComponent component(&engine, QUrl::fromLocalFile(QFINDTESTDATA("../src/Main.qml")));
+        QVERIFY2(component.isReady(), qPrintable(component.errorString()));
+        QScopedPointer<QObject> object(component.create());
+        auto *window = qobject_cast<QQuickWindow *>(object.data());
+        QVERIFY(window);
+        window->resize(1200, 800);
+        window->show();
+        QVERIFY(QTest::qWaitForWindowExposed(window));
+        auto *title = window->findChild<QQuickItem *>(QStringLiteral("noteTitle"));
+        auto *editor = window->findChild<QQuickItem *>(QStringLiteral("sourceEditor"));
+        auto *notice = window->findChild<QQuickItem *>(QStringLiteral("titleNotice"));
+        auto *noticeText = window->findChild<QQuickItem *>(QStringLiteral("titleNoticeText"));
+        auto *action = window->findChild<QQuickItem *>(QStringLiteral("titleNoticeAction"));
+        QVERIFY(title && editor && notice && noticeText && action);
+        const auto type = [&](const QString &text) {
+            for (const QChar c : text)
+                QTest::keyClick(window, c.toLatin1());
+        };
+        const QString untitled = dir.filePath(QStringLiteral("Untitled.md"));
+
+        // A new note named like one that exists: the note stays a draft
+        // under its own name, the typed name stays (in red) with the reason
+        // under it, and the caret stays in the title to put it right.
+        QTest::keyClick(window, Qt::Key_N, Qt::ControlModifier);
+        QTRY_COMPARE(tabs.currentPath(), untitled);
+        QVERIFY(!notice->isVisible());
+        type(QStringLiteral("Ideas"));
+        QTest::keyClick(window, Qt::Key_Return);
+        QCOMPARE(title->property("text").toString(), QStringLiteral("Ideas"));
+        QVERIFY(title->hasActiveFocus());
+        QVERIFY(backend.draft());
+        QCOMPARE(tabs.currentPath(), untitled);
+        QCOMPARE(read(ideas), QByteArray("the ideas\n"));
+        QVERIFY(notice->isVisible());
+        QCOMPARE(noticeText->property("text").toString(), QStringLiteral("Ideas already exists."));
+        QVERIFY(action->isVisible());
+        QCOMPARE(action->property("text").toString(), QStringLiteral("Open it"));
+        QCOMPARE(title->property("color").value<QColor>(), folioTheme.red());
+
+        // Another name puts it right, and the message goes.
+        QTest::keyClick(window, Qt::Key_Backspace);
+        QTest::keyClick(window, Qt::Key_Return);
+        const QString idea = dir.filePath(QStringLiteral("Idea.md"));
+        QTRY_VERIFY(QFileInfo::exists(idea));
+        QCOMPARE(tabs.currentPath(), idea);
+        QVERIFY(!notice->isVisible());
+        QVERIFY(editor->hasActiveFocus());
+
+        // A written note renamed to a taken name: nothing moves, and "Open
+        // it" goes to the other note, the first keeping its name.
+        title->forceActiveFocus();
+        QMetaObject::invokeMethod(title, "selectAll");
+        type(QStringLiteral("Ideas"));
+        QTest::keyClick(window, Qt::Key_Tab);
+        QVERIFY(title->hasActiveFocus());
+        QVERIFY(QFileInfo::exists(idea));
+        QVERIFY(notice->isVisible());
+        const QPoint link = action->mapToScene(QPointF(action->width() / 2, action->height() / 2)).toPoint();
+        QTest::mouseClick(window, Qt::LeftButton, {}, link);
+        QTRY_COMPARE(tabs.currentPath(), ideas);
+        QVERIFY(!notice->isVisible());
+        QCOMPARE(title->property("text").toString(), QStringLiteral("Ideas"));
+        QVERIFY(QFileInfo::exists(idea));
+
+        // Names that can't be used say why; Escape puts the name back.
+        title->forceActiveFocus();
+        QMetaObject::invokeMethod(title, "selectAll");
+        type(QStringLiteral(".secret"));
+        QTest::keyClick(window, Qt::Key_Return);
+        QCOMPARE(noticeText->property("text").toString(),
+                 QStringLiteral("A name can't start with a dot or contain a slash."));
+        QVERIFY(!action->isVisible());
+        QTest::keyClick(window, Qt::Key_Escape);
+        QCOMPARE(title->property("text").toString(), QStringLiteral("Ideas"));
+        QVERIFY(!notice->isVisible());
+        QVERIFY(editor->hasActiveFocus());
+        title->forceActiveFocus();
+        QMetaObject::invokeMethod(title, "selectAll");
+        QTest::keyClick(window, Qt::Key_Delete);
+        QTest::keyClick(window, Qt::Key_Return);
+        QCOMPARE(noticeText->property("text").toString(), QStringLiteral("A note needs a name."));
+        // Clicking away keeps what was typed and why, until it is put right.
+        editor->forceActiveFocus();
+        QVERIFY(notice->isVisible());
+        QVERIFY(QFileInfo::exists(ideas));
+
+        QVERIFY2(warnings.isEmpty(), qPrintable(warnings.join(QLatin1Char('\n'))));
+    }
+
+    void windowCopiesOutsideFilesIntoTheVault() {
+        QTemporaryDir dir;
+        QVERIFY(write(dir.filePath(QStringLiteral("in.md")), "inside\n"));
+        QTemporaryDir elsewhere;
+        const QString outside = elsewhere.filePath(QStringLiteral("letter.md"));
+        QVERIFY(write(outside, "dear vault\n"));
+        SyncthingProvider sync;
+        Vault vault(&sync);
+        vault.setPath(dir.path());
+        TabList tabs;
+        Backend backend;
+
+        QQmlEngine engine;
+        QStringList warnings;
+        connect(&engine, &QQmlEngine::warnings, this, [&](const QList<QQmlError> &errors) {
+            for (const QQmlError &error : errors)
+                warnings << error.toString();
+        });
+        engine.rootContext()->setContextProperty(QStringLiteral("backend"), &backend);
+        Theme folioTheme(QStringLiteral("/nonexistent/theme"), nullptr, QStringLiteral("/bin/false"),
+                         QStringLiteral("/nonexistent/socket"));
+        engine.rootContext()->setContextProperty(QStringLiteral("theme"), &folioTheme);
+        engine.rootContext()->setContextProperty(QStringLiteral("vault"), &vault);
+        engine.rootContext()->setContextProperty(QStringLiteral("tabs"), &tabs);
+        QQmlComponent component(&engine, QUrl::fromLocalFile(QFINDTESTDATA("../src/Main.qml")));
+        QVERIFY2(component.isReady(), qPrintable(component.errorString()));
+        QScopedPointer<QObject> object(component.create());
+        auto *window = qobject_cast<QQuickWindow *>(object.data());
+        QVERIFY(window);
+        window->resize(1200, 800);
+        window->show();
+        QVERIFY(QTest::qWaitForWindowExposed(window));
+        auto *editor = window->findChild<QQuickItem *>(QStringLiteral("sourceEditor"));
+        auto *notice = window->findChild<QQuickItem *>(QStringLiteral("titleNotice"));
+        auto *noticeText = window->findChild<QQuickItem *>(QStringLiteral("titleNoticeText"));
+        auto *action = window->findChild<QQuickItem *>(QStringLiteral("titleNoticeAction"));
+        QVERIFY(editor && notice && noticeText && action);
+        // The sidebar's foot has a way to open a file.
+        auto *openButton = window->findChild<QQuickItem *>(QStringLiteral("openFileButton"));
+        QVERIFY(openButton && openButton->isVisible());
+
+        // A note in the vault has no notice.
+        QMetaObject::invokeMethod(window, "openNote", Q_ARG(QVariant, dir.filePath(QStringLiteral("in.md"))),
+                                  Q_ARG(QVariant, true));
+        QTRY_VERIFY(!backend.fileUrl().isEmpty());
+        QVERIFY(!notice->isVisible());
+
+        // One from outside says where it is and offers to copy it in.
+        QMetaObject::invokeMethod(window, "openNote", Q_ARG(QVariant, outside), Q_ARG(QVariant, true));
+        QTRY_COMPARE(backend.fileUrl(), QUrl::fromLocalFile(outside));
+        QVERIFY(notice->isVisible());
+        QString folder = elsewhere.path();
+        if (folder.startsWith(QDir::homePath() + QLatin1Char('/')))
+            folder = QLatin1Char('~') + folder.mid(QDir::homePath().size());
+        QCOMPARE(noticeText->property("text").toString(), QStringLiteral("Outside the vault, in %1").arg(folder));
+        QCOMPARE(action->property("text").toString(), QStringLiteral("Copy into vault"));
+
+        // Words typed meanwhile go along; the copy takes the tab, the caret
+        // where it was, and the original is left as it was saved.
+        editor->setProperty("text", QStringLiteral("dear vault, more\n"));
+        editor->setProperty("cursorPosition", 5);
+        const int tab = tabs.current();
+        const QPoint link = action->mapToScene(QPointF(action->width() / 2, action->height() / 2)).toPoint();
+        QTest::mouseClick(window, Qt::LeftButton, {}, link);
+        const QString copy = dir.filePath(QStringLiteral("letter.md"));
+        QTRY_COMPARE(backend.fileUrl(), QUrl::fromLocalFile(copy));
+        QCOMPARE(read(copy), QByteArray("dear vault, more\n"));
+        QCOMPARE(tabs.current(), tab);
+        QCOMPARE(tabs.currentPath(), copy);
+        QCOMPARE(editor->property("cursorPosition").toInt(), 5);
+        QVERIFY(!notice->isVisible());
+        QVERIFY(vault.rowOf(copy) >= 0);
+        QVERIFY(QFileInfo::exists(outside));
+
+        QVERIFY2(warnings.isEmpty(), qPrintable(warnings.join(QLatin1Char('\n'))));
+    }
+
     void helpersWriteTodosAndHeadings() {
         Backend backend;
         QQmlEngine engine;

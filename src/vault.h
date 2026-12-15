@@ -95,7 +95,15 @@ public:
     Q_INVOKABLE QString newNotePath(const QString &folder);
     Q_INVOKABLE bool exists(const QString &path) const;
     Q_INVOKABLE QString createFolder(const QString &parentFolder);
+    // Where renaming a note or folder to newName would take it, as rename()
+    // works it out (a note keeps its kind), or "" when the name can't be used.
+    // Works for a draft not written yet too.
+    Q_INVOKABLE QString renameTarget(const QString &path, const QString &newName) const;
     Q_INVOKABLE QString rename(const QString &path, const QString &newName);
+    // Copies a file from outside the vault into a folder of it (the top when
+    // "" or not in the vault), under its own name or the next free one, and
+    // returns the copy's path ("" when it could not be copied).
+    Q_INVOKABLE QString importFile(const QString &path, const QString &folder);
     // Moves a note or folder into another folder of the vault (the vault
     // itself for its top level), keeping its name; a note's conflict copies
     // go with it, and moved folders stay open. Nothing is overwritten.

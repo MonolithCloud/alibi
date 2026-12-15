@@ -151,5 +151,15 @@
   "Vault": "Vault",
   "connected": "connected",
   "link text": "link text",
-  "not connected": "not connected"
+  "not connected": "not connected",
+  "A name can't start with a dot or contain a slash.": "A name can't start with a dot or contain a slash.",
+  "A note needs a name.": "A note needs a name.",
+  "Copied into the vault as %1.": "Copied into the vault as %1.",
+  "Copy into vault": "Copy into vault",
+  "Could not copy %1 into the vault.": "Could not copy %1 into the vault.",
+  "Could not find %1.": "Could not find %1.",
+  "Could not rename the note.": "Could not rename the note.",
+  "Open a file": "Open a file",
+  "Open it": "Open it",
+  "Outside the vault, in %1": "Outside the vault, in %1"
 }

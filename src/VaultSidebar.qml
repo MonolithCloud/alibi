@@ -25,6 +25,7 @@ FocusScope {
     signal trashed(string path)
     signal doneWithKeyboard()
     signal settingsRequested()
+    signal openFileRequested()
 
     // Asked before a rename or a removal, so the open note's unsaved words
     // are written to the file that is about to move. False stops the change.
@@ -459,6 +460,13 @@ FocusScope {
         anchors.bottom: parent.bottom
         anchors.bottomMargin: 12
         spacing: 4
+
+        BareButton {
+            objectName: "openFileButton"
+            glyph: "note-open"
+            text: qsTr("Open a file") + " (Ctrl+O)"
+            onClicked: root.openFileRequested()
+        }
 
         BareButton {
             objectName: "newFolderButton"

@@ -384,31 +384,52 @@ ApplicationWindow {
             noteTitle.startNaming();
     }
 
+    // Alibi: what is wrong with the name typed in the title line, shown under
+    // it until the name is fixed or put back; and the note that already has
+    // that name, which the message offers to open.
+    property string titleProblem: ""
+    property string titleConflict: ""
+
+    function clearTitleProblem() {
+        titleProblem = "";
+        titleConflict = "";
+    }
+
     // Alibi: the title line renames the note in front: a draft takes its new
     // name and is written then, a note already written is renamed on disk.
+    // A name that can't be had leaves the note as it was and says why under
+    // the title, keeping what was typed so it can be put right.
     function renameOpenNote(newName) {
         var path = vaultRef.pathFor(backend.fileUrl);
         var name = newName.trim();
-        if (path === "" || name === "" || name === noteTitle.current)
+        clearTitleProblem();
+        if (path === "" || name === noteTitle.current)
+            return true;
+        var target = vaultRef.renameTarget(path, name);
+        if (target === "") {
+            titleProblem = name === "" ? qsTr("A note needs a name.")
+                                       : qsTr("A name can't start with a dot or contain a slash.");
             return false;
+        }
+        var targetName = target.split("/").pop();
+        // A name that differs only in case is the same file on some
+        // filesystems, and the phone may be one of them.
+        if (vaultRef.exists(target) && targetName.toLowerCase() !== path.split("/").pop().toLowerCase()) {
+            // Named as the title shows notes: without .md.
+            titleProblem = qsTr("%1 already exists.").arg(targetName.replace(/\.md$/i, ""));
+            titleConflict = target;
+            return false;
+        }
         if (!backend.draft) {
             if (!settleOpenNote())
                 return false;
             var renamed = vaultRef.rename(path, name);
-            if (renamed === "")
+            if (renamed === "") {
+                titleProblem = qsTr("Could not rename the note.");
                 return false;
+            }
             noteRenamed(path, renamed);
             return true;
-        }
-        if (/[\/\x00-\x1f\x7f]/.test(name) || name.charAt(0) === ".") {
-            backend.setProblemStatus(qsTr("\"%1\" can't be used as a name.").arg(name));
-            return false;
-        }
-        var folder = path.substring(0, path.lastIndexOf("/"));
-        var target = folder + "/" + (/\.(md|markdown|txt)$/i.test(name) ? name : name + ".md");
-        if (vaultRef.exists(target)) {
-            backend.setProblemStatus(qsTr("%1 already exists.").arg(target.split("/").pop()));
-            return false;
         }
         draftPath = target;
         if (tabsRef)
@@ -416,6 +437,31 @@ ApplicationWindow {
         backend.startDraft(vaultRef.urlFor(target));
         backend.save();
         return !backend.draft;
+    }
+
+    // Alibi: goes to the note whose name was typed for another, putting the
+    // one in front back as it was.
+    function openConflictingNote() {
+        var target = titleConflict;
+        noteTitle.text = noteTitle.current;
+        clearTitleProblem();
+        if (target !== "")
+            openNote(target, false);
+    }
+
+    // Alibi: copies the file in front, from outside the vault, into the
+    // vault's top folder and carries on with the copy in its tab. The
+    // original stays where it was, untouched from here on.
+    function copyIntoVault() {
+        var path = vaultRef ? vaultRef.pathFor(backend.fileUrl) : "";
+        if (path === "" || vaultRef.contains(path) || !settleOpenNote())
+            return;
+        var copy = vaultRef.importFile(path, "");
+        if (copy === "")
+            return;
+        noteRenamed(path, copy);
+        vaultRef.reveal(copy);
+        backend.setStatus(qsTr("Copied into the vault as %1.").arg(copy.split("/").pop()));
     }
 
     function noteTrashed(path) {
@@ -461,7 +507,6 @@ ApplicationWindow {
         font.pixelSize: win.editorFontPixelSize
     }
 
-    // Every hardcoded size in the interface is expressed at text scale 1.
     // Alibi: whether a scroll comes from fingers on a touchpad, which move
     // the page by their pixels, rather than a wheel notch, which moves it a
     // few lines. Fingers scroll in phases; a notch has none, even where the
@@ -470,6 +515,7 @@ ApplicationWindow {
         return wheel.pixelDelta.y !== 0 && wheel.phase !== Qt.NoScrollPhase;
     }
 
+    // Every hardcoded size in the interface is expressed at text scale 1.
     function scaledSize(pixels) {
         return Math.max(1, Math.round(pixels * win.textScale));
     }
@@ -1060,6 +1106,7 @@ ApplicationWindow {
                 sync: win.syncRef
                 prepareChange: win.settleOpenNote
                 onSettingsRequested: settingsPanel.open()
+                onOpenFileRequested: backend.openDialog()
                 onOpenRequested: function(path, newTab) { win.openNote(path, newTab); }
                 onCreatedNote: function(path) { win.openDraft(path); }
                 onRenamed: function(oldPath, newPath) { win.noteRenamed(oldPath, newPath); }
@@ -1400,9 +1447,15 @@ ApplicationWindow {
                     forceActiveFocus();
                     selectAll();
                 }
+                // Whether the note now has the name typed (or kept its own);
+                // when not, what was typed stays, with the reason under it.
                 function commit() {
-                    if (text.trim() !== current && !win.renameOpenNote(text))
+                    if (text.trim() === current) {
                         text = current;
+                        win.clearTitleProblem();
+                        return true;
+                    }
+                    return win.renameOpenNote(text);
                 }
 
                 visible: shown
@@ -1410,10 +1463,13 @@ ApplicationWindow {
                 y: restY
                 width: editor.width
                 text: current
-                onCurrentChanged: text = current
+                onCurrentChanged: {
+                    text = current;
+                    win.clearTitleProblem();
+                }
                 clip: true
                 selectByMouse: true
-                color: win.textColor
+                color: win.titleProblem !== "" ? theme.red : win.textColor
                 selectedTextColor: win.selectionTextColor
                 selectionColor: win.selectionFill
                 font.family: backend.editorFont
@@ -1423,14 +1479,82 @@ ApplicationWindow {
                 Keys.onPressed: function(event) {
                     if (event.key === Qt.Key_Return || event.key === Qt.Key_Enter
                             || event.key === Qt.Key_Down || event.key === Qt.Key_Tab) {
-                        commit();
-                        editor.cursorPosition = 0;
-                        editor.forceActiveFocus();
+                        // A name that can't be had keeps the caret here.
+                        if (commit()) {
+                            editor.cursorPosition = 0;
+                            editor.forceActiveFocus();
+                        }
                         event.accepted = true;
                     } else if (event.key === Qt.Key_Escape) {
                         text = current;
+                        win.clearTitleProblem();
                         editor.forceActiveFocus();
                         event.accepted = true;
+                    }
+                }
+            }
+
+            // Alibi: a line in the gap under the title. In red, why the name
+            // typed can't be had, and a way to the note that has it; else, for
+            // a file from outside the vault, where it is and a way to copy it
+            // in, so it syncs with the rest.
+            Row {
+                id: titleNotice
+                objectName: "titleNotice"
+                readonly property string outsidePath: {
+                    if (!noteTitle.shown || !win.vaultRef || backend.draft)
+                        return "";
+                    var path = win.vaultRef.pathFor(backend.fileUrl);
+                    return path !== "" && !win.vaultRef.contains(path) ? path : "";
+                }
+                readonly property bool problem: win.titleProblem !== ""
+                visible: noteTitle.shown && (problem || outsidePath !== "")
+                x: editor.x
+                width: editor.width
+                y: noteTitle.y + noteTitle.height + Math.round((Math.round(win.editorFontPixelSize * 1.2) - height) / 2)
+                spacing: win.scaledSize(10)
+
+                UiText {
+                    objectName: "titleNoticeText"
+                    size: 13
+                    color: titleNotice.problem ? theme.red : theme.secondaryForeground
+                    elide: Text.ElideMiddle
+                    width: Math.min(implicitWidth, titleNotice.width - noticeAction.width - titleNotice.spacing)
+                    text: {
+                        if (titleNotice.problem)
+                            return win.titleProblem;
+                        if (titleNotice.outsidePath === "")
+                            return "";
+                        var folder = titleNotice.outsidePath.substring(0, titleNotice.outsidePath.lastIndexOf("/"));
+                        var home = win.vaultRef.pathFor(StandardPaths.writableLocation(StandardPaths.HomeLocation));
+                        if (home !== "" && (folder === home || folder.indexOf(home + "/") === 0))
+                            folder = "~" + folder.slice(home.length);
+                        return qsTr("Outside the vault, in %1").arg(folder === "" ? "/" : folder);
+                    }
+                }
+
+                UiText {
+                    id: noticeAction
+                    objectName: "titleNoticeAction"
+                    readonly property string action: titleNotice.problem
+                        ? (win.titleConflict !== "" ? "open" : "")
+                        : "copy"
+                    visible: action !== ""
+                    size: 13
+                    color: actionHover.hovered ? theme.foreground : theme.accent
+                    font.underline: actionHover.hovered
+                    text: action === "open" ? qsTr("Open it") : qsTr("Copy into vault")
+                    HoverHandler {
+                        id: actionHover
+                        cursorShape: Qt.PointingHandCursor
+                    }
+                    TapHandler {
+                        onTapped: {
+                            if (noticeAction.action === "open")
+                                win.openConflictingNote();
+                            else
+                                win.copyIntoVault();
+                        }
                     }
                 }
             }
