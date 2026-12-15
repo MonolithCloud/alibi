@@ -26,6 +26,12 @@ FocusScope {
     signal doneWithKeyboard()
     signal settingsRequested()
     signal openFileRequested()
+    signal copyIntoVaultRequested(string path)
+
+    // Files open in tabs that live outside the vault: edited and saved where
+    // they are, but not synced. They are listed above the tree, each with a
+    // way to copy it in.
+    property var outsidePaths: []
 
     // Asked before a rename or a removal, so the open note's unsaved words
     // are written to the file that is about to move. False stops the change.
@@ -136,6 +142,92 @@ FocusScope {
     ColumnLayout {
         anchors.fill: parent
         spacing: 0
+
+        ColumnLayout {
+            id: outsideSection
+            objectName: "outsideSection"
+            Layout.fillWidth: true
+            Layout.topMargin: 14
+            visible: root.outsidePaths.length > 0
+            spacing: 1
+
+            UiText {
+                Layout.leftMargin: 26
+                Layout.bottomMargin: 6
+                text: qsTr("Outside the vault")
+                color: theme.secondaryForeground
+                size: 11
+                font.letterSpacing: 1.3
+                font.capitalization: Font.AllUppercase
+            }
+
+            Repeater {
+                model: root.outsidePaths
+
+                delegate: Item {
+                    id: outsideRow
+                    required property string modelData
+                    readonly property bool open: modelData === root.currentPath
+                    objectName: "outsideRow"
+                    Layout.fillWidth: true
+                    Layout.preferredHeight: root.scaled(32)
+
+                    Rectangle {
+                        anchors.fill: parent
+                        anchors.leftMargin: 12
+                        anchors.rightMargin: 12
+                        radius: Math.min(4, theme.radius)
+                        color: outsideRow.open ? Qt.alpha(theme.accent, 0.18)
+                             : outsideHover.hovered ? Qt.alpha(theme.foreground, 0.06)
+                             : "transparent"
+
+                        HoverHandler { id: outsideHover }
+                        TapHandler {
+                            onTapped: root.openRequested(outsideRow.modelData, false)
+                        }
+                        UiToolTip {
+                            visible: outsideHover.hovered && !copyButton.hovered
+                            text: outsideRow.modelData
+                        }
+
+                        RowLayout {
+                            anchors.fill: parent
+                            anchors.leftMargin: 14 + root.scaled(12) + 6
+                            anchors.rightMargin: 2
+                            spacing: 6
+
+                            UiText {
+                                Layout.fillWidth: true
+                                text: root.displayName(outsideRow.modelData.split("/").pop(), false)
+                                color: outsideRow.open ? theme.accent : theme.foreground
+                                elide: Text.ElideRight
+                            }
+
+                            BareButton {
+                                id: copyButton
+                                objectName: "copyIntoVaultButton"
+                                glyph: "vault-in"
+                                glyphSize: 15
+                                implicitWidth: root.scaled(28)
+                                implicitHeight: root.scaled(28)
+                                text: qsTr("Copy into vault")
+                                onClicked: root.copyIntoVaultRequested(outsideRow.modelData)
+                            }
+                        }
+                    }
+                }
+            }
+
+            // The line between these and the vault's own notes.
+            Rectangle {
+                Layout.fillWidth: true
+                Layout.leftMargin: 12
+                Layout.rightMargin: 12
+                Layout.topMargin: 8
+                Layout.preferredHeight: 1
+                color: Qt.alpha(theme.foreground, 0.12)
+            }
+        }
 
         Item {
             Layout.fillWidth: true

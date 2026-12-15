@@ -15,6 +15,9 @@ class TabList : public QAbstractListModel {
     Q_PROPERTY(QString currentPath READ currentPath NOTIFY currentChanged)
     Q_PROPERTY(int count READ count NOTIFY countChanged)
     Q_PROPERTY(bool canReopen READ canReopen NOTIFY closedChanged)
+    // Every tab's note, in order; changes whenever a tab opens, closes, moves
+    // or follows a rename.
+    Q_PROPERTY(QStringList paths READ paths NOTIFY pathsChanged)
 
 public:
     enum Role { PathRole = Qt::UserRole + 1, TitleRole };
@@ -64,6 +67,7 @@ signals:
     void currentChanged();
     void countChanged();
     void closedChanged();
+    void pathsChanged();
 
 private:
     struct Tab {

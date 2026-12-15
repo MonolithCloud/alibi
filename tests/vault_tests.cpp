@@ -1,3 +1,4 @@
+#include <functional>
 // Alibi's own tests: the vault, the sync provider, and the window with a
 // vault in it. Omawrite's tests stay in alibi_tests.cpp, unchanged as far as
 // possible, so upstream changes to them merge cleanly.
@@ -1300,6 +1301,8 @@ private slots:
         QVERIFY(title->hasActiveFocus());
         QVERIFY(QFileInfo::exists(idea));
         QVERIFY(notice->isVisible());
+        // The line lays its parts out on the next frame.
+        QTest::qWait(50);
         const QPoint link = action->mapToScene(QPointF(action->width() / 2, action->height() / 2)).toPoint();
         QTest::mouseClick(window, Qt::LeftButton, {}, link);
         QTRY_COMPARE(tabs.currentPath(), ideas);
@@ -1366,45 +1369,74 @@ private slots:
         QVERIFY(QTest::qWaitForWindowExposed(window));
         auto *editor = window->findChild<QQuickItem *>(QStringLiteral("sourceEditor"));
         auto *notice = window->findChild<QQuickItem *>(QStringLiteral("titleNotice"));
-        auto *noticeText = window->findChild<QQuickItem *>(QStringLiteral("titleNoticeText"));
-        auto *action = window->findChild<QQuickItem *>(QStringLiteral("titleNoticeAction"));
-        QVERIFY(editor && notice && noticeText && action);
+        auto *section = window->findChild<QQuickItem *>(QStringLiteral("outsideSection"));
+        QVERIFY(editor && notice && section);
         // The sidebar's foot has a way to open a file.
         auto *openButton = window->findChild<QQuickItem *>(QStringLiteral("openFileButton"));
         QVERIFY(openButton && openButton->isVisible());
+        const auto copyButtons = [&]() {
+            // Rows made by a Repeater are only in the visual tree.
+            QList<QQuickItem *> buttons;
+            std::function<void(QQuickItem *)> walk = [&](QQuickItem *item) {
+                if (item->objectName() == QStringLiteral("copyIntoVaultButton") && item->isVisible())
+                    buttons << item;
+                for (QQuickItem *child : item->childItems())
+                    walk(child);
+            };
+            walk(window->contentItem());
+            std::sort(buttons.begin(), buttons.end(), [](QQuickItem *a, QQuickItem *b) {
+                return a->mapToScene(QPointF()).y() < b->mapToScene(QPointF()).y();
+            });
+            return buttons;
+        };
+        const auto click = [&](QQuickItem *item) {
+            // Rows that just appeared are laid out on the next frame.
+            QTest::qWait(50);
+            QTest::mouseClick(window, Qt::LeftButton, {},
+                              item->mapToScene(QPointF(item->width() / 2, item->height() / 2)).toPoint());
+        };
 
-        // A note in the vault has no notice.
+        // Only notes from the vault open: no section above the tree.
         QMetaObject::invokeMethod(window, "openNote", Q_ARG(QVariant, dir.filePath(QStringLiteral("in.md"))),
                                   Q_ARG(QVariant, true));
         QTRY_VERIFY(!backend.fileUrl().isEmpty());
-        QVERIFY(!notice->isVisible());
+        QVERIFY(!section->isVisible());
 
-        // One from outside says where it is and offers to copy it in.
+        // Files from elsewhere are listed above it, each with a copy button;
+        // the title line stays free for the note's name.
+        const QString other = elsewhere.filePath(QStringLiteral("other.md"));
+        QVERIFY(write(other, "other\n"));
+        QMetaObject::invokeMethod(window, "openNote", Q_ARG(QVariant, other), Q_ARG(QVariant, true));
         QMetaObject::invokeMethod(window, "openNote", Q_ARG(QVariant, outside), Q_ARG(QVariant, true));
         QTRY_COMPARE(backend.fileUrl(), QUrl::fromLocalFile(outside));
-        QVERIFY(notice->isVisible());
-        QString folder = elsewhere.path();
-        if (folder.startsWith(QDir::homePath() + QLatin1Char('/')))
-            folder = QLatin1Char('~') + folder.mid(QDir::homePath().size());
-        QCOMPARE(noticeText->property("text").toString(), QStringLiteral("Outside the vault, in %1").arg(folder));
-        QCOMPARE(action->property("text").toString(), QStringLiteral("Copy into vault"));
+        QTRY_VERIFY(section->isVisible());
+        QTRY_COMPARE(copyButtons().size(), 2);
+        QVERIFY(!notice->isVisible());
 
         // Words typed meanwhile go along; the copy takes the tab, the caret
         // where it was, and the original is left as it was saved.
         editor->setProperty("text", QStringLiteral("dear vault, more\n"));
         editor->setProperty("cursorPosition", 5);
         const int tab = tabs.current();
-        const QPoint link = action->mapToScene(QPointF(action->width() / 2, action->height() / 2)).toPoint();
-        QTest::mouseClick(window, Qt::LeftButton, {}, link);
+        // The rows are in tab order: other, then letter (in front).
+        click(copyButtons().at(1));
         const QString copy = dir.filePath(QStringLiteral("letter.md"));
         QTRY_COMPARE(backend.fileUrl(), QUrl::fromLocalFile(copy));
         QCOMPARE(read(copy), QByteArray("dear vault, more\n"));
         QCOMPARE(tabs.current(), tab);
         QCOMPARE(tabs.currentPath(), copy);
         QCOMPARE(editor->property("cursorPosition").toInt(), 5);
-        QVERIFY(!notice->isVisible());
         QVERIFY(vault.rowOf(copy) >= 0);
         QVERIFY(QFileInfo::exists(outside));
+        QTRY_COMPARE(copyButtons().size(), 1);
+
+        // A tab not in front is copied in too, and stays where it is.
+        click(copyButtons().at(0));
+        const QString otherCopy = dir.filePath(QStringLiteral("other.md"));
+        QTRY_VERIFY(QFileInfo::exists(otherCopy));
+        QCOMPARE(tabs.pathAt(1), otherCopy);
+        QCOMPARE(tabs.currentPath(), copy);
+        QTRY_VERIFY(!section->isVisible());
 
         QVERIFY2(warnings.isEmpty(), qPrintable(warnings.join(QLatin1Char('\n'))));
     }
@@ -1476,8 +1508,8 @@ private slots:
         QTRY_COMPARE(backend.fileUrl(), QUrl::fromLocalFile(letter));
         QCOMPARE(tabs.paths(), QStringList{letter});
         QVERIFY(!drop->property("containsDrag").toBool());
-        auto *notice = window->findChild<QQuickItem *>(QStringLiteral("titleNotice"));
-        QVERIFY(notice && notice->isVisible());
+        auto *section = window->findChild<QQuickItem *>(QStringLiteral("outsideSection"));
+        QVERIFY(section && section->isVisible());
 
         // Several at once, on the sidebar: each text file a tab, the last in
         // front; a picture and a folder are left out, and the footer says so.

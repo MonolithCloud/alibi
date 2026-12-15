@@ -10,7 +10,13 @@ const QString currentSetting = QStringLiteral("tabs/current");
 constexpr int closedLimit = 20;
 } // namespace
 
-TabList::TabList(QObject *parent) : QAbstractListModel(parent) {}
+TabList::TabList(QObject *parent) : QAbstractListModel(parent) {
+    connect(this, &QAbstractItemModel::rowsInserted, this, &TabList::pathsChanged);
+    connect(this, &QAbstractItemModel::rowsRemoved, this, &TabList::pathsChanged);
+    connect(this, &QAbstractItemModel::rowsMoved, this, &TabList::pathsChanged);
+    connect(this, &QAbstractItemModel::dataChanged, this, &TabList::pathsChanged);
+    connect(this, &QAbstractItemModel::modelReset, this, &TabList::pathsChanged);
+}
 
 void TabList::setCurrent(int index) {
     const int bounded = m_tabs.isEmpty() ? -1 : qBound(0, index, int(m_tabs.size()) - 1);

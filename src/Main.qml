@@ -449,17 +449,23 @@ ApplicationWindow {
             openNote(target, false);
     }
 
-    // Alibi: copies the file in front, from outside the vault, into the
-    // vault's top folder and carries on with the copy in its tab. The
-    // original stays where it was, untouched from here on.
-    function copyIntoVault() {
-        var path = vaultRef ? vaultRef.pathFor(backend.fileUrl) : "";
-        if (path === "" || vaultRef.contains(path) || !settleOpenNote())
+    // Alibi: copies a file open in a tab, from outside the vault, into the
+    // vault's top folder; its tab carries on with the copy. The original
+    // stays where it was, untouched from here on.
+    function copyIntoVault(path) {
+        if (!vaultRef || path === "" || vaultRef.contains(path))
+            return;
+        // The note in front takes its unsaved words along.
+        var inFront = vaultRef.pathFor(backend.fileUrl) === path;
+        if (inFront && !settleOpenNote())
             return;
         var copy = vaultRef.importFile(path, "");
         if (copy === "")
             return;
-        noteRenamed(path, copy);
+        if (inFront)
+            noteRenamed(path, copy);
+        else if (tabsRef)
+            tabsRef.renamed(path, copy);
         vaultRef.reveal(copy);
         backend.setStatus(qsTr("Copied into the vault as %1.").arg(copy.split("/").pop()));
     }
@@ -1132,6 +1138,10 @@ ApplicationWindow {
                 prepareChange: win.settleOpenNote
                 onSettingsRequested: settingsPanel.open()
                 onOpenFileRequested: backend.openDialog()
+                onCopyIntoVaultRequested: function(path) { win.copyIntoVault(path); }
+                outsidePaths: win.tabsRef && win.vaultRef
+                    ? win.tabsRef.paths.filter(function(path) { return !win.vaultRef.contains(path); })
+                    : []
                 onOpenRequested: function(path, newTab) { win.openNote(path, newTab); }
                 onCreatedNote: function(path) { win.openDraft(path); }
                 onRenamed: function(oldPath, newPath) { win.noteRenamed(oldPath, newPath); }
@@ -1555,21 +1565,12 @@ ApplicationWindow {
                 }
             }
 
-            // Alibi: a line in the gap under the title. In red, why the name
-            // typed can't be had, and a way to the note that has it; else, for
-            // a file from outside the vault, where it is and a way to copy it
-            // in, so it syncs with the rest.
+            // Alibi: a line in the gap under the title, in red: why the name
+            // typed can't be had, and a way to the note that has it.
             Row {
                 id: titleNotice
                 objectName: "titleNotice"
-                readonly property string outsidePath: {
-                    if (!noteTitle.shown || !win.vaultRef || backend.draft)
-                        return "";
-                    var path = win.vaultRef.pathFor(backend.fileUrl);
-                    return path !== "" && !win.vaultRef.contains(path) ? path : "";
-                }
-                readonly property bool problem: win.titleProblem !== ""
-                visible: noteTitle.shown && (problem || outsidePath !== "")
+                visible: noteTitle.shown && win.titleProblem !== ""
                 x: editor.x
                 width: editor.width
                 y: noteTitle.y + noteTitle.height + Math.round((Math.round(win.editorFontPixelSize * 1.2) - height) / 2)
@@ -1578,44 +1579,26 @@ ApplicationWindow {
                 UiText {
                     objectName: "titleNoticeText"
                     size: 13
-                    color: titleNotice.problem ? theme.red : theme.secondaryForeground
-                    elide: Text.ElideMiddle
-                    width: Math.min(implicitWidth, titleNotice.width - noticeAction.width - titleNotice.spacing)
-                    text: {
-                        if (titleNotice.problem)
-                            return win.titleProblem;
-                        if (titleNotice.outsidePath === "")
-                            return "";
-                        var folder = titleNotice.outsidePath.substring(0, titleNotice.outsidePath.lastIndexOf("/"));
-                        var home = win.vaultRef.pathFor(StandardPaths.writableLocation(StandardPaths.HomeLocation));
-                        if (home !== "" && (folder === home || folder.indexOf(home + "/") === 0))
-                            folder = "~" + folder.slice(home.length);
-                        return qsTr("Outside the vault, in %1").arg(folder === "" ? "/" : folder);
-                    }
+                    color: theme.red
+                    elide: Text.ElideRight
+                    width: Math.min(implicitWidth, titleNotice.width - (noticeAction.visible ? noticeAction.width + titleNotice.spacing : 0))
+                    text: win.titleProblem
                 }
 
                 UiText {
                     id: noticeAction
                     objectName: "titleNoticeAction"
-                    readonly property string action: titleNotice.problem
-                        ? (win.titleConflict !== "" ? "open" : "")
-                        : "copy"
-                    visible: action !== ""
+                    visible: win.titleConflict !== ""
                     size: 13
                     color: actionHover.hovered ? theme.foreground : theme.accent
                     font.underline: actionHover.hovered
-                    text: action === "open" ? qsTr("Open it") : qsTr("Copy into vault")
+                    text: qsTr("Open it")
                     HoverHandler {
                         id: actionHover
                         cursorShape: Qt.PointingHandCursor
                     }
                     TapHandler {
-                        onTapped: {
-                            if (noticeAction.action === "open")
-                                win.openConflictingNote();
-                            else
-                                win.copyIntoVault();
-                        }
+                        onTapped: win.openConflictingNote()
                     }
                 }
             }
