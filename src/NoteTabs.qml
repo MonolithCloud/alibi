@@ -203,7 +203,11 @@ Rectangle {
             onWheel: function(event) {
                 if (!root.overflowing)
                     return;
-                var pixels = event.pixelDelta.x !== 0 || event.pixelDelta.y !== 0
+                // Fingers scroll in phases and by their pixels; a wheel notch
+                // has no phase, though Hyprland gives it a few pixels too.
+                var fingers = event.phase !== Qt.NoScrollPhase
+                              && (event.pixelDelta.x !== 0 || event.pixelDelta.y !== 0);
+                var pixels = fingers
                     ? (Math.abs(event.pixelDelta.x) > Math.abs(event.pixelDelta.y) ? event.pixelDelta.x : event.pixelDelta.y)
                     : (Math.abs(event.angleDelta.x) > Math.abs(event.angleDelta.y) ? event.angleDelta.x : event.angleDelta.y)
                       / 120 * root.scaled(60);

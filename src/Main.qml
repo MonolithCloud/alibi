@@ -462,6 +462,14 @@ ApplicationWindow {
     }
 
     // Every hardcoded size in the interface is expressed at text scale 1.
+    // Alibi: whether a scroll comes from fingers on a touchpad, which move
+    // the page by their pixels, rather than a wheel notch, which moves it a
+    // few lines. Fingers scroll in phases; a notch has none, even where the
+    // compositor gives it a pixel distance as well.
+    function fingerScroll(wheel) {
+        return wheel.pixelDelta.y !== 0 && wheel.phase !== Qt.NoScrollPhase;
+    }
+
     function scaledSize(pixels) {
         return Math.max(1, Math.round(pixels * win.textScale));
     }
@@ -1176,10 +1184,15 @@ ApplicationWindow {
             // Alibi: Folio's thin bar, on the page's own edge rather than
             // inside its margin.
             ScrollBar.vertical: UiScrollBar {
+                objectName: "editorScrollBar"
                 parent: editorFlick.parent
-                area: editorFlick
-                anchors.top: editorFlick.top
-                anchors.bottom: editorFlick.bottom
+                // Shows with the pointer anywhere on the page, its margins
+                // and the bar itself included, and runs the page's full
+                // height as the panels' bars do.
+                area: pageArea
+                anchors.top: parent.top
+                anchors.topMargin: win.tabBarHeight
+                anchors.bottom: parent.bottom
                 anchors.right: parent.right
                 anchors.rightMargin: win.outlineWidth
                 policy: ScrollBar.AsNeeded
@@ -1285,30 +1298,6 @@ ApplicationWindow {
                 }
             }
 
-            WheelHandler {
-                // Wayland compositors route every pointer's scroll through
-                // one seat device that Qt classifies as a touchpad, so the
-                // device type cannot tell a mouse wheel from two-finger
-                // scrolling. Distinguish by event shape instead: discrete
-                // wheel notches arrive with only angleDelta set, while
-                // finger scrolling carries pixel-precise pixelDelta.
-                acceptedDevices: PointerDevice.Mouse | PointerDevice.TouchPad
-                onWheel: function(wheel) {
-                    if (wheel.modifiers & Qt.ControlModifier) {
-                        editorFlick.zoomByWheel(wheel);
-                        wheel.accepted = true;
-                        return;
-                    }
-
-                    scrollLinger.restart();
-                    if (wheel.pixelDelta.y !== 0)
-                        editorFlick.scrollTo(editorFlick.clampContentY(editorFlick.contentY - wheel.pixelDelta.y));
-                    else
-                        editorFlick.scrollByWheel(wheel);
-                    wheel.accepted = true;
-                }
-            }
-
             onMovementStarted: wheelScroll.stop()
             onContentYChanged: editor.hoveredLinkUrl = ""
 
@@ -1320,7 +1309,7 @@ ApplicationWindow {
             function zoomByWheel(wheel) {
                 // Finger scrolling synthesizes an angleDelta too, so pixelDelta
                 // is the one to test first, as in onWheel.
-                var notches = wheel.pixelDelta.y !== 0
+                var notches = win.fingerScroll(wheel)
                     ? wheel.pixelDelta.y / 50
                     : wheel.angleDelta.y / 120;
                 if (zoomNotches * notches < 0)
@@ -1930,6 +1919,48 @@ ApplicationWindow {
                 Component.onCompleted: {
                     backend.attachDocument(textDocument);
                     forceActiveFocus();
+                }
+            }
+        }
+
+        // Alibi: the page's whole column, margins and footer included, under
+        // the tabs: the pointer anywhere on it shows the page's scroll bar,
+        // and the wheel anywhere on it scrolls the note. Above the page, so
+        // neither the text nor the bar keeps the pointer from it, but it
+        // takes no clicks; the search pane and the panels' edges stay on top.
+        Item {
+            id: pageArea
+            objectName: "pageArea"
+            x: win.sidebarWidth
+            y: win.tabBarHeight
+            width: parent.width - win.sidebarWidth - win.outlineWidth
+            height: parent.height - win.tabBarHeight
+            visible: !win.noNoteOpen
+
+            WheelHandler {
+                // Wayland compositors route every pointer's scroll through
+                // one seat device that Qt classifies as a touchpad, so the
+                // device type cannot tell a mouse wheel from two-finger
+                // scrolling. Alibi: nor can pixelDelta, which Hyprland sets
+                // for a wheel notch too (15px, next to 120 of angleDelta),
+                // so a notch crawled. Fingers scroll in phases (begin,
+                // update, end); a wheel notch comes with none.
+                target: null
+                enabled: !win.noNoteOpen
+                acceptedDevices: PointerDevice.Mouse | PointerDevice.TouchPad
+                onWheel: function(wheel) {
+                    if (wheel.modifiers & Qt.ControlModifier) {
+                        editorFlick.zoomByWheel(wheel);
+                        wheel.accepted = true;
+                        return;
+                    }
+
+                    scrollLinger.restart();
+                    if (win.fingerScroll(wheel))
+                        editorFlick.scrollTo(editorFlick.clampContentY(editorFlick.contentY - wheel.pixelDelta.y));
+                    else
+                        editorFlick.scrollByWheel(wheel);
+                    wheel.accepted = true;
                 }
             }
         }

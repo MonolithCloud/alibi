@@ -816,6 +816,89 @@ private slots:
         QVERIFY2(warnings.isEmpty(), qPrintable(warnings.join(QLatin1Char('\n'))));
     }
 
+    void windowScrollsThePage() {
+        QTemporaryDir dir;
+        const QString a = dir.filePath(QStringLiteral("a.md"));
+        QByteArray text;
+        for (int i = 0; i < 400; ++i)
+            text += "line " + QByteArray::number(i) + "\n";
+        QVERIFY(write(a, text));
+        SyncthingProvider sync;
+        Vault vault(&sync);
+        vault.setPath(dir.path());
+        TabList tabs;
+        Backend backend;
+
+        QQmlEngine engine;
+        QStringList warnings;
+        connect(&engine, &QQmlEngine::warnings, this, [&](const QList<QQmlError> &errors) {
+            for (const QQmlError &error : errors)
+                warnings << error.toString();
+        });
+        engine.rootContext()->setContextProperty(QStringLiteral("backend"), &backend);
+        Theme folioTheme(QStringLiteral("/nonexistent/theme"), nullptr, QStringLiteral("/bin/false"),
+                         QStringLiteral("/nonexistent/socket"));
+        engine.rootContext()->setContextProperty(QStringLiteral("theme"), &folioTheme);
+        engine.rootContext()->setContextProperty(QStringLiteral("vault"), &vault);
+        engine.rootContext()->setContextProperty(QStringLiteral("tabs"), &tabs);
+        QQmlComponent component(&engine, QUrl::fromLocalFile(QFINDTESTDATA("../src/Main.qml")));
+        QVERIFY2(component.isReady(), qPrintable(component.errorString()));
+        QScopedPointer<QObject> object(component.create());
+        auto *window = qobject_cast<QQuickWindow *>(object.data());
+        QVERIFY(window);
+        window->resize(1200, 800);
+        window->show();
+        QVERIFY(QTest::qWaitForWindowExposed(window));
+        QMetaObject::invokeMethod(window, "openNote", Q_ARG(QVariant, a), Q_ARG(QVariant, false));
+
+        auto *flick = window->findChild<QQuickItem *>(QStringLiteral("editorScroll"));
+        auto *bar = window->findChild<QQuickItem *>(QStringLiteral("editorScrollBar"));
+        QVERIFY(flick && bar);
+        const QRectF page = flick->mapRectToScene(QRectF(0, 0, flick->width(), flick->height()));
+        const QRectF track = bar->mapRectToScene(QRectF(0, 0, bar->width(), bar->height()));
+
+        // The bar runs the page's whole height, from under the tabs down.
+        QCOMPARE(track.top(), qreal(window->property("tabBarHeight").toInt()));
+        QCOMPARE(track.bottom(), qreal(window->height()));
+
+        // It shows with the pointer anywhere on the page: over the text, in
+        // the margin beside it, on the bar; not off the page.
+        auto *thumb = bar->property("contentItem").value<QQuickItem *>();
+        QVERIFY(thumb);
+        const qreal middle = page.center().y();
+        const QPointF margin(page.right() + 6, middle), onBar(track.center().x(), middle);
+        const auto pointAt = [&](QPointF where) {
+            QTest::mouseMove(window, where.toPoint());
+            QTest::qWait(700);
+        };
+        pointAt(QPointF(100, 400));
+        QTRY_VERIFY(!thumb->isVisible());
+        for (const QPointF &where : {page.center(), margin, onBar}) {
+            pointAt(where);
+            QVERIFY2(thumb->isVisible(), qPrintable(QStringLiteral("at %1,%2").arg(where.x()).arg(where.y())));
+        }
+        pointAt(QPointF(100, 400));
+        QTRY_VERIFY(!thumb->isVisible());
+
+        const auto scrolled = [&](QPointF where, QPoint pixels, QPoint angle, Qt::ScrollPhase phase) {
+            flick->setProperty("contentY", 0);
+            QWheelEvent wheel(where, window->mapToGlobal(where), pixels, angle, Qt::NoButton, {}, phase, false);
+            QGuiApplication::sendEvent(window, &wheel);
+            QTest::qWait(400);
+            return flick->property("contentY").toReal();
+        };
+        // A wheel notch as Hyprland sends it, a few pixels besides the angle
+        // and no phase, goes three lines, wherever on the page it turns.
+        const qreal notch = scrolled(page.center(), QPoint(0, -15), QPoint(0, -120), Qt::NoScrollPhase);
+        QCOMPARE(notch, qreal(qRound(120 * window->property("textScale").toReal())));
+        QCOMPARE(scrolled(margin, QPoint(0, -15), QPoint(0, -120), Qt::NoScrollPhase), notch);
+        QCOMPARE(scrolled(onBar, QPoint(0, -15), QPoint(0, -120), Qt::NoScrollPhase), notch);
+        // Fingers on a touchpad move the page by just their pixels.
+        QCOMPARE(scrolled(page.center(), QPoint(0, -15), QPoint(0, -120), Qt::ScrollUpdate), 15.0);
+
+        QVERIFY2(warnings.isEmpty(), qPrintable(warnings.join(QLatin1Char('\n'))));
+    }
+
     void windowSwitchesBetweenTabs() {
         QTemporaryDir dir;
         const QString a = dir.filePath(QStringLiteral("a.md")), b = dir.filePath(QStringLiteral("b.md"));
