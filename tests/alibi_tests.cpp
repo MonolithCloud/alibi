@@ -1414,6 +1414,100 @@ private slots:
         QCOMPARE(markup.at(2).markers[0].length, 1);
     }
 
+    // From Omawrite #188 (fixes #183), with Alibi's theme.
+    void cursorRemainsVisibleAfterUnfocusedResizeAndOffscreenScroll() {
+        const QString mainQmlPath = QFINDTESTDATA("../src/Main.qml");
+        QVERIFY(!mainQmlPath.isEmpty());
+
+        Backend backend;
+        QQmlEngine engine;
+        engine.rootContext()->setContextProperty(QStringLiteral("backend"), &backend);
+        Theme folioTheme(QStringLiteral("/nonexistent/theme"), nullptr, QStringLiteral("/bin/false"),
+                         QStringLiteral("/nonexistent/socket"));
+        engine.rootContext()->setContextProperty(QStringLiteral("theme"), &folioTheme);
+        QQmlComponent component(&engine, QUrl::fromLocalFile(mainQmlPath));
+        QVERIFY2(component.isReady(), qPrintable(component.errorString()));
+        QScopedPointer<QObject> object(component.create());
+        auto *window = qobject_cast<QQuickWindow *>(object.data());
+        QVERIFY(window);
+        window->resize(900, 500);
+        window->show();
+        QVERIFY(QTest::qWaitForWindowExposed(window));
+
+        auto *editor = window->findChild<QQuickItem *>(QStringLiteral("sourceEditor"));
+        auto *flick = window->findChild<QQuickItem *>(QStringLiteral("editorScroll"));
+        QVERIFY(editor);
+        QVERIFY(flick);
+
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        const QString path = dir.filePath(QStringLiteral("long.md"));
+        QByteArray lines;
+        for (int i = 0; i < 120; ++i)
+            lines += QByteArray("Line ") + QByteArray::number(i)
+                     + " of a multi-screen document for cursor visibility testing.\n";
+        QFile file(path);
+        QVERIFY(file.open(QIODevice::WriteOnly));
+        file.write(lines);
+        file.close();
+        backend.open(QUrl::fromLocalFile(path));
+        QVERIFY(editor->flags().testFlag(QQuickItem::ItemObservesViewport));
+
+        QVERIFY(QMetaObject::invokeMethod(editor, "forceActiveFocus"));
+        QTRY_VERIFY(editor->property("cursorVisible").toBool());
+        QTest::qWait(50);
+
+        auto *cursor = editor->findChild<QQuickItem *>(QStringLiteral("editorCursor"));
+        QVERIFY(cursor);
+        QVERIFY(cursor->isVisible());
+
+        // An unfocused window resize (as tiling on Hyprland does) moves the
+        // editor while cursorVisible is false, so Qt hides the cursor.
+        editor->setFocus(false);
+        QTRY_VERIFY(!editor->property("cursorVisible").toBool());
+        window->resize(1040, 560);
+        QTRY_VERIFY(window->width() == 1040);
+        QTest::qWait(50);
+        QVERIFY(QMetaObject::invokeMethod(editor, "forceActiveFocus"));
+        QTRY_VERIFY(editor->property("cursorVisible").toBool());
+        QVERIFY2(cursor->isVisible(), "Cursor stayed invisible after unfocused resize");
+
+        // An unfocused scroll, keeping the first line in view.
+        editor->setFocus(false);
+        QTRY_VERIFY(!editor->property("cursorVisible").toBool());
+        flick->setProperty("contentY", 10.0);
+        QTest::qWait(50);
+        QVERIFY(QMetaObject::invokeMethod(editor, "forceActiveFocus"));
+        QTRY_VERIFY(editor->property("cursorVisible").toBool());
+        QVERIFY2(cursor->isVisible(), "Cursor stayed invisible after unfocused scroll");
+
+        // The caret scrolled away, then a click in the text in view, twice.
+        for (int round = 0; round < 2; ++round) {
+            flick->setProperty("contentY", 0.0);
+            editor->setProperty("cursorPosition", 0);
+            QTest::qWait(50);
+            QVERIFY(cursor->isVisible());
+
+            const qreal scrollY = 800.0 + round * 120.0;
+            flick->setProperty("contentY", scrollY);
+            QTest::qWait(50);
+            QVERIFY(!cursor->isVisible());
+
+            const QPointF clickScene = flick->mapToScene(QPointF(flick->width() * 0.5, flick->height() * 0.5));
+            const int beforePos = editor->property("cursorPosition").toInt();
+            QTest::mouseClick(window, Qt::LeftButton, Qt::NoModifier, clickScene.toPoint());
+            QTest::qWait(50);
+            QVERIFY(editor->property("cursorPosition").toInt() != beforePos);
+            QCOMPARE(flick->property("contentY").toReal(), scrollY);
+            QVERIFY2(cursor->isVisible(), "Cursor stayed invisible after clicking visible text without scrolling");
+        }
+
+        // Losing focus hides it at once.
+        editor->setFocus(false);
+        QTRY_VERIFY(!editor->property("cursorVisible").toBool());
+        QVERIFY(!cursor->isVisible());
+    }
+
     void findsBareAddressesAndWikiLinks() {
         // A bare address is a link, without the sentence's punctuation.
         const QString text = QStringLiteral("See https://example.com/a_b_c, or www.example.org.");
