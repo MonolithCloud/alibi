@@ -19,12 +19,24 @@ The sections below still describe Omawrite's behaviour and are updated as Alibi 
 | `Ctrl+N` | New note, in a new tab |
 | `Ctrl+W` / `Ctrl+Shift+T` | Close tab / reopen the last closed one |
 | `Ctrl+Tab`, `Ctrl+PgDown` / `Ctrl+Shift+Tab`, `Ctrl+PgUp` | Next / previous tab |
+| `Ctrl+Shift+PgDown` / `Ctrl+Shift+PgUp` | Move the tab right / left (tabs also drag) |
 | `Ctrl+1` … `Ctrl+9` | Go to a tab (9 is the last) |
 | `Ctrl+\` / `Ctrl+Shift+O` | Show or hide the notes / the outline |
 | `Ctrl+Shift+E` | Go to the notes list (arrows, Enter, F2 rename, Delete trash) |
 | `Ctrl+Enter` | Todo: add or tick a box |
 | `Ctrl+Alt+1…6` / `Ctrl+Alt+0` | Heading level / plain paragraph |
 | `Ctrl+Shift+F` | Font |
+
+## Alibi and Omawrite
+
+Alibi is a fork in its own right: it makes its own decisions about how the editor works and does not merge Omawrite's history any more.
+The `upstream` remote stays as a source:
+
+- **Taking from Omawrite:** now and then, read its new commits (`git fetch upstream && git log <last reviewed>..upstream/master`) and cherry-pick the fixes worth having, as with any other source. Record the last commit reviewed in the commit message (`Reviewed Omawrite up to <hash>`).
+- **Giving back:** fixes to code that came from Omawrite and is still the same there (bugs, not Alibi's features) go upstream as small pull requests, on a branch based on `upstream/master`.
+- Pieces taken from Folio (Omarchy's file manager) say so in their header, with the version they came from.
+
+Last Omawrite commit reviewed: `7c794f2` (2026-11-30, the fork point).
 
 ## Omawrite (upstream)
 
