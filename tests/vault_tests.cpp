@@ -17,6 +17,7 @@
 #include <QStandardPaths>
 #include <QTemporaryDir>
 #include <QtTest>
+#include <QMimeData>
 
 #include "backend.h"
 #include "theme.h"
@@ -1404,6 +1405,91 @@ private slots:
         QVERIFY(!notice->isVisible());
         QVERIFY(vault.rowOf(copy) >= 0);
         QVERIFY(QFileInfo::exists(outside));
+
+        QVERIFY2(warnings.isEmpty(), qPrintable(warnings.join(QLatin1Char('\n'))));
+    }
+
+    void windowOpensDroppedFiles() {
+        QTemporaryDir dir;
+        const QString inside = dir.filePath(QStringLiteral("in.md"));
+        QVERIFY(write(inside, "inside\n"));
+        QTemporaryDir elsewhere;
+        const QString letter = elsewhere.filePath(QStringLiteral("letter.txt"));
+        const QString notes = elsewhere.filePath(QStringLiteral("notes"));
+        const QString picture = elsewhere.filePath(QStringLiteral("picture.png"));
+        QVERIFY(write(letter, "dear vault\n"));
+        QVERIFY(write(notes, "no extension, still text\n"));
+        QVERIFY(write(picture, QByteArray("\x89PNG\r\n\x1a\n\0\0\0\rIHDR", 16)));
+        QVERIFY(QDir(elsewhere.path()).mkdir(QStringLiteral("folder")));
+        QVERIFY(Vault::isTextFile(letter) && Vault::isTextFile(notes));
+        QVERIFY(!Vault::isTextFile(picture) && !Vault::isTextFile(elsewhere.filePath(QStringLiteral("folder"))));
+
+        SyncthingProvider sync;
+        Vault vault(&sync);
+        vault.setPath(dir.path());
+        TabList tabs;
+        Backend backend;
+        QQmlEngine engine;
+        QStringList warnings;
+        connect(&engine, &QQmlEngine::warnings, this, [&](const QList<QQmlError> &errors) {
+            for (const QQmlError &error : errors)
+                warnings << error.toString();
+        });
+        engine.rootContext()->setContextProperty(QStringLiteral("backend"), &backend);
+        Theme folioTheme(QStringLiteral("/nonexistent/theme"), nullptr, QStringLiteral("/bin/false"),
+                         QStringLiteral("/nonexistent/socket"));
+        engine.rootContext()->setContextProperty(QStringLiteral("theme"), &folioTheme);
+        engine.rootContext()->setContextProperty(QStringLiteral("vault"), &vault);
+        engine.rootContext()->setContextProperty(QStringLiteral("tabs"), &tabs);
+        QQmlComponent component(&engine, QUrl::fromLocalFile(QFINDTESTDATA("../src/Main.qml")));
+        QVERIFY2(component.isReady(), qPrintable(component.errorString()));
+        QScopedPointer<QObject> object(component.create());
+        auto *window = qobject_cast<QQuickWindow *>(object.data());
+        QVERIFY(window);
+        window->resize(1200, 800);
+        window->show();
+        QVERIFY(QTest::qWaitForWindowExposed(window));
+        auto *drop = window->findChild<QQuickItem *>(QStringLiteral("fileDrop"));
+        QVERIFY(drop);
+
+        // Files dragged in from outside, as a file manager does: over the
+        // page, then over the sidebar's notes, then let go there.
+        const auto dropFiles = [&](const QStringList &paths, QPoint at) {
+            QMimeData data;
+            QList<QUrl> urls;
+            for (const QString &path : paths)
+                urls << QUrl::fromLocalFile(path);
+            data.setUrls(urls);
+            QDragEnterEvent enter(at, Qt::CopyAction, &data, Qt::LeftButton, Qt::NoModifier);
+            QGuiApplication::sendEvent(window, &enter);
+            QDragMoveEvent move(at, Qt::CopyAction, &data, Qt::LeftButton, Qt::NoModifier);
+            QGuiApplication::sendEvent(window, &move);
+            const bool shown = drop->property("containsDrag").toBool();
+            QDropEvent dropped(at, Qt::CopyAction, &data, Qt::LeftButton, Qt::NoModifier);
+            QGuiApplication::sendEvent(window, &dropped);
+            QTest::qWait(50);
+            return shown;
+        };
+
+        // One text file: its own tab, in front, with the copy-in offer.
+        QVERIFY(dropFiles({letter}, QPoint(800, 400)));
+        QTRY_COMPARE(backend.fileUrl(), QUrl::fromLocalFile(letter));
+        QCOMPARE(tabs.paths(), QStringList{letter});
+        QVERIFY(!drop->property("containsDrag").toBool());
+        auto *notice = window->findChild<QQuickItem *>(QStringLiteral("titleNotice"));
+        QVERIFY(notice && notice->isVisible());
+
+        // Several at once, on the sidebar: each text file a tab, the last in
+        // front; a picture and a folder are left out, and the footer says so.
+        QVERIFY(dropFiles({inside, picture, notes, elsewhere.filePath(QStringLiteral("folder"))}, QPoint(100, 300)));
+        QTRY_COMPARE(backend.fileUrl(), QUrl::fromLocalFile(notes));
+        QCOMPARE(tabs.paths(), (QStringList{letter, inside, notes}));
+        QCOMPARE(backend.status(), QStringLiteral("picture.png, folder weren't opened: Alibi opens text files."));
+
+        // Dropping a note that is open goes to its tab.
+        QVERIFY(dropFiles({letter}, QPoint(800, 400)));
+        QTRY_COMPARE(backend.fileUrl(), QUrl::fromLocalFile(letter));
+        QCOMPARE(tabs.count(), 3);
 
         QVERIFY2(warnings.isEmpty(), qPrintable(warnings.join(QLatin1Char('\n'))));
     }

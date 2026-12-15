@@ -401,6 +401,17 @@ QString Vault::rename(const QString &path, const QString &newName) {
     return target;
 }
 
+bool Vault::isTextFile(const QString &path) {
+    const QFileInfo info(path);
+    constexpr qint64 largest = 20 * 1024 * 1024;
+    if (!info.isFile() || info.size() > largest)
+        return false;
+    QFile file(path);
+    if (!file.open(QIODevice::ReadOnly))
+        return false;
+    return !file.read(8192).contains('\0');
+}
+
 QString Vault::importFile(const QString &path, const QString &folder) {
     const QFileInfo info(path);
     if (!info.isFile()) {

@@ -464,6 +464,31 @@ ApplicationWindow {
         backend.setStatus(qsTr("Copied into the vault as %1.").arg(copy.split("/").pop()));
     }
 
+    // Alibi: dropped files open in tabs of their own, the last in front;
+    // what isn't a text file (a picture, a folder) is left out, and the
+    // footer says so.
+    function openDroppedFiles(urls) {
+        // Without a vault, Omawrite's single page: the first file only.
+        if (!vaultRef) {
+            if (urls.length > 0)
+                requestOpen(urls[0]);
+            return;
+        }
+        var skipped = [];
+        for (var i = 0; i < urls.length; ++i) {
+            var path = vaultRef.pathFor(urls[i]);
+            if (path === "" || !vaultRef.isTextFile(path)) {
+                skipped.push(path === "" ? String(urls[i]) : path.split("/").pop());
+                continue;
+            }
+            openNote(path, true);
+        }
+        if (skipped.length > 0)
+            backend.setProblemStatus(skipped.length === 1
+                ? qsTr("%1 wasn't opened: Alibi opens text files.").arg(skipped[0])
+                : qsTr("%1 weren't opened: Alibi opens text files.").arg(skipped.join(", ")));
+    }
+
     function noteTrashed(path) {
         var open = vaultRef.pathFor(backend.fileUrl);
         if (tabsRef)
@@ -1112,6 +1137,42 @@ ApplicationWindow {
                 onRenamed: function(oldPath, newPath) { win.noteRenamed(oldPath, newPath); }
                 onTrashed: function(path) { win.noteTrashed(path); }
                 onDoneWithKeyboard: editor.forceActiveFocus()
+            }
+        }
+
+        // Alibi: files dropped on the window, from Folio or anywhere else,
+        // open in tabs of their own. The sidebar's own drags (notes between
+        // folders) carry no files and pass by.
+        DropArea {
+            id: fileDrop
+            objectName: "fileDrop"
+            anchors.fill: parent
+            z: 200
+            keys: ["text/uri-list"]
+            onEntered: function(drag) {
+                drag.accepted = drag.hasUrls;
+            }
+            onDropped: function(drop) {
+                if (!drop.hasUrls)
+                    return;
+                win.openDroppedFiles(drop.urls);
+                drop.acceptProposedAction();
+            }
+
+            // While a file is held over the window: a frame in the accent
+            // around a dimmed window, and what letting go will do.
+            Rectangle {
+                anchors.fill: parent
+                visible: fileDrop.containsDrag
+                color: Qt.alpha(theme.background, 0.6)
+                border.width: 2
+                border.color: theme.accent
+                UiText {
+                    anchors.centerIn: parent
+                    text: qsTr("Drop to open")
+                    size: 16
+                    color: theme.brightForeground
+                }
             }
         }
 

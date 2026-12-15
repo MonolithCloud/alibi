@@ -161,5 +161,8 @@
   "Could not rename the note.": "Could not rename the note.",
   "Open a file": "Open a file",
   "Open it": "Open it",
-  "Outside the vault, in %1": "Outside the vault, in %1"
+  "Outside the vault, in %1": "Outside the vault, in %1",
+  "Drop to open": "Drop to open",
+  "%1 wasn't opened: Alibi opens text files.": "%1 wasn't opened: Alibi opens text files.",
+  "%1 weren't opened: Alibi opens text files.": "%1 weren't opened: Alibi opens text files."
 }

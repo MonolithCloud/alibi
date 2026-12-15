@@ -104,6 +104,10 @@ public:
     // "" or not in the vault), under its own name or the next free one, and
     // returns the copy's path ("" when it could not be copied).
     Q_INVOKABLE QString importFile(const QString &path, const QString &folder);
+    // Whether a file can be opened as a note: a file, not too big for the
+    // editor, and text rather than an image or a document (no zero bytes in
+    // its first few kilobytes, as tools like grep and git tell them apart).
+    Q_INVOKABLE static bool isTextFile(const QString &path);
     // Moves a note or folder into another folder of the vault (the vault
     // itself for its top level), keeping its name; a note's conflict copies
     // go with it, and moved folders stay open. Nothing is overwritten.
