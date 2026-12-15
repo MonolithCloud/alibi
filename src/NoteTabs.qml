@@ -7,7 +7,8 @@ import QtQuick.Layouts
 // rest quieter until the pointer is on them. A + after the last tab starts a
 // note, as a browser's starts a tab, and the band's ends open and close the
 // panels on either side. A tab drags along the row to another place, its
-// neighbours sliding aside as it passes their middle.
+// neighbours sliding aside as it passes their middle. When there are more
+// tabs than fit, carets either side of the row scroll it, as does the wheel.
 Rectangle {
     id: root
     objectName: "noteTabs"
@@ -68,15 +69,72 @@ Rectangle {
         onClicked: root.outlineToggleRequested()
     }
 
+    // The room between the panel buttons, and whether the tabs overflow it.
+    readonly property real room: width - 2 * (outlineButton.width + 18)
+    readonly property bool overflowing: strip.contentWidth > room
+    readonly property real caretGap: scaled(6)
+
+    // Brings the tab just past the row's edge on that side fully into view
+    // (or the rest of one cut off there), sliding the row along.
+    function scrollTabs(direction) {
+        var edge = direction > 0 ? strip.contentX + strip.width - 1 : strip.contentX + 1;
+        var index = strip.indexAt(edge, strip.height / 2);
+        var item = index >= 0 ? strip.itemAtIndex(index) : null;
+        var target;
+        if (direction > 0) {
+            // Already wholly in view: the next one, or the + at the end.
+            if (item && item.x + item.width <= strip.contentX + strip.width + 0.5)
+                item = strip.itemAtIndex(index + 1);
+            target = item ? item.x + item.width - strip.width : strip.contentWidth - strip.width;
+        } else {
+            if (item && item.x >= strip.contentX - 0.5)
+                item = strip.itemAtIndex(index - 1);
+            target = item ? item.x : 0;
+        }
+        slide.to = Math.max(0, Math.min(strip.contentWidth - strip.width, target));
+        slide.restart();
+    }
+
+    BareButton {
+        id: scrollBack
+        objectName: "tabsBack"
+        anchors.right: strip.left
+        anchors.rightMargin: root.caretGap
+        anchors.verticalCenter: parent.verticalCenter
+        visible: root.overflowing
+        enabled: !strip.atXBeginning
+        opacity: enabled ? 1 : 0.35
+        autoRepeat: true
+        glyph: "back"
+        glyphSize: 14
+        text: qsTr("Earlier tabs")
+        onClicked: root.scrollTabs(-1)
+    }
+
+    BareButton {
+        id: scrollOn
+        objectName: "tabsOn"
+        anchors.left: strip.right
+        anchors.leftMargin: root.caretGap
+        anchors.verticalCenter: parent.verticalCenter
+        visible: root.overflowing
+        enabled: !strip.atXEnd
+        opacity: enabled ? 1 : 0.35
+        autoRepeat: true
+        glyph: "forward"
+        glyphSize: 14
+        text: qsTr("Later tabs")
+        onClicked: root.scrollTabs(1)
+    }
+
     ListView {
         id: strip
         objectName: "tabStrip"
         anchors.top: parent.top
         anchors.bottom: parent.bottom
         // Centred in the band while the tabs fit, then filling it between
-        // the buttons and scrolling, as a browser's tabs do.
-        readonly property real room: root.width - 2 * (outlineButton.width + 18)
-        width: Math.min(contentWidth, room)
+        // the carets and scrolling, as a browser's tabs do.
+        width: root.overflowing ? Math.max(0, root.room - 2 * (scrollBack.width + root.caretGap)) : contentWidth
         x: Math.round((root.width - width) / 2)
         orientation: ListView.Horizontal
         boundsBehavior: Flickable.StopAtBounds
@@ -102,7 +160,19 @@ Rectangle {
         }
 
         // The tab in front is always in view, however many are open.
-        onCurrentIndexChanged: if (currentIndex >= 0 && !dragging) positionViewAtIndex(currentIndex, ListView.Contain)
+        // That holds when the row first gets its width at start, and when
+        // the window changes size or tabs open and close, as well as on
+        // switching tabs. (Not on contentWidth: a row of tabs of different
+        // widths revises that estimate as it scrolls.)
+        function showCurrent() {
+            if (currentIndex >= 0 && !dragging && width > 0) {
+                slide.stop();
+                positionViewAtIndex(currentIndex, ListView.Contain);
+            }
+        }
+        onCurrentIndexChanged: showCurrent()
+        onWidthChanged: Qt.callLater(showCurrent)
+        onCountChanged: Qt.callLater(showCurrent)
 
         // Whether a tab is being dragged, which keeps the view still.
         property bool dragging: false
@@ -118,6 +188,28 @@ Rectangle {
                 x += item.width;
             }
             return x;
+        }
+
+        NumberAnimation on contentX {
+            id: slide
+            running: false
+            duration: 160
+            easing.type: Easing.OutCubic
+        }
+
+        // The wheel, up and down as much as sideways, runs along the row.
+        WheelHandler {
+            acceptedDevices: PointerDevice.Mouse | PointerDevice.TouchPad
+            onWheel: function(event) {
+                if (!root.overflowing)
+                    return;
+                var pixels = event.pixelDelta.x !== 0 || event.pixelDelta.y !== 0
+                    ? (Math.abs(event.pixelDelta.x) > Math.abs(event.pixelDelta.y) ? event.pixelDelta.x : event.pixelDelta.y)
+                    : (Math.abs(event.angleDelta.x) > Math.abs(event.angleDelta.y) ? event.angleDelta.x : event.angleDelta.y)
+                      / 120 * root.scaled(60);
+                slide.stop();
+                strip.contentX = Math.max(0, Math.min(strip.contentWidth - strip.width, strip.contentX - pixels));
+            }
         }
 
         displaced: Transition {

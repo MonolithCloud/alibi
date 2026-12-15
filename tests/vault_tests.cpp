@@ -743,6 +743,76 @@ private slots:
         QCOMPARE(tabs.paths(), (QStringList{b, c, a}));
         QCOMPARE(tabs.current(), 0);
 
+        // While the tabs fit, no carets; with more than fit, a caret either
+        // side, the one towards the end dimmed while the row is at its end.
+        auto *back = window->findChild<QQuickItem *>(QStringLiteral("tabsBack"));
+        auto *on = window->findChild<QQuickItem *>(QStringLiteral("tabsOn"));
+        QVERIFY(back && on);
+        QVERIFY(!back->isVisible() && !on->isVisible());
+        for (int i = 0; i < 12; ++i) {
+            const QString more = dir.filePath(QStringLiteral("note %1.md").arg(i));
+            QVERIFY(write(more, "more\n"));
+            QMetaObject::invokeMethod(window, "openNote", Q_ARG(QVariant, more), Q_ARG(QVariant, true));
+        }
+        QTRY_VERIFY(back->isVisible() && on->isVisible());
+        // The new tab in front is in view.
+        QQuickItem *newest = tabAt(tabs.current());
+        QVERIFY(newest);
+        QVERIFY(newest->x() >= strip->property("contentX").toReal() - 0.5);
+        QVERIFY(newest->x() + newest->width() <= strip->property("contentX").toReal() + strip->width() + 0.5);
+        // The carets sit clear of the tabs and of the panel buttons.
+        QVERIFY(back->mapToScene(QPointF(back->width(), 0)).x() < strip->mapToScene(QPointF(0, 0)).x());
+        QVERIFY(on->mapToScene(QPointF(0, 0)).x() > strip->mapToScene(QPointF(strip->width(), 0)).x());
+        auto *outlineToggle = window->findChild<QQuickItem *>(QStringLiteral("outlineToggle"));
+        QVERIFY(on->mapToScene(QPointF(on->width(), 0)).x() < outlineToggle->mapToScene(QPointF(0, 0)).x());
+
+        // The carets walk the row to either end, where they dim.
+        const auto clickOn = [&](QQuickItem *caret) {
+            QTest::mouseClick(window, Qt::LeftButton, {}, caret->mapToScene(QPointF(caret->width() / 2, caret->height() / 2)).toPoint());
+            QTest::qWait(250);
+        };
+        for (int i = 0; i < 20 && !strip->property("atXEnd").toBool(); ++i)
+            clickOn(on);
+        QVERIFY(strip->property("atXEnd").toBool());
+        QVERIFY(!on->isEnabled());
+        QVERIFY(back->isEnabled());
+        qreal before = strip->property("contentX").toReal();
+        clickOn(back);
+        QVERIFY(strip->property("contentX").toReal() < before);
+        QVERIFY(on->isEnabled());
+        for (int i = 0; i < 20 && !strip->property("atXBeginning").toBool(); ++i)
+            clickOn(back);
+        QVERIFY(strip->property("atXBeginning").toBool());
+        QVERIFY(!back->isEnabled());
+        QCOMPARE(tabAt(0)->mapToScene(QPointF(0, 0)).x(), strip->mapToScene(QPointF(0, 0)).x());
+        clickOn(on);
+        QVERIFY(strip->property("contentX").toReal() > 0);
+        // A tab cut off at the right edge before the click is wholly in view after it.
+        const qreal right = strip->property("contentX").toReal() + strip->width();
+        int whole = 0;
+        while (tabAt(whole + 1) && tabAt(whole + 1)->x() + tabAt(whole + 1)->width() <= right + 0.5)
+            ++whole;
+        QVERIFY(qAbs(tabAt(whole)->x() + tabAt(whole)->width() - right) < 1);
+
+        // The wheel runs along the row as well.
+        before = strip->property("contentX").toReal();
+        const QPointF over = strip->mapToScene(QPointF(strip->width() / 2, strip->height() / 2));
+        QWheelEvent wheel(over, window->mapToGlobal(over), {}, QPoint(0, -120), Qt::NoButton, {},
+                          Qt::NoScrollPhase, false);
+        QGuiApplication::sendEvent(window, &wheel);
+        QTRY_VERIFY(strip->property("contentX").toReal() > before);
+
+        // A narrower window keeps the tab in front in view.
+        const auto frontInView = [&]() {
+            QQuickItem *item = tabAt(tabs.current());
+            const qreal left = strip->property("contentX").toReal();
+            return item && item->x() >= left - 0.5 && item->x() + item->width() <= left + strip->width() + 0.5;
+        };
+        QMetaObject::invokeMethod(window, "showTab", Q_ARG(QVariant, tabs.count() - 1));
+        QTRY_VERIFY(frontInView());
+        window->resize(900, 800);
+        QTRY_VERIFY(frontInView());
+
         QVERIFY2(warnings.isEmpty(), qPrintable(warnings.join(QLatin1Char('\n'))));
     }
 
