@@ -607,6 +607,99 @@ private slots:
         QVERIFY(allLinesSpaced());
     }
 
+    void altArrowsMoveLines() {
+        const QString mainQmlPath = QFINDTESTDATA("../src/Main.qml");
+        QVERIFY(!mainQmlPath.isEmpty());
+        QTemporaryDir directory;
+        QVERIFY(directory.isValid());
+        const QString path = directory.filePath(QStringLiteral("lines.md"));
+        // No newline at the end, so the last line has none to trade.
+        const QByteArray contents("one\ntwo\nthree\n# four");
+        QFile file(path);
+        QVERIFY(file.open(QIODevice::WriteOnly));
+        QCOMPARE(file.write(contents), qint64(contents.size()));
+        file.close();
+
+        Backend backend;
+        QQmlEngine engine;
+        engine.rootContext()->setContextProperty(QStringLiteral("backend"), &backend);
+        Theme folioTheme(QStringLiteral("/nonexistent/theme"), nullptr, QStringLiteral("/bin/false"),
+                    QStringLiteral("/nonexistent/socket"));
+        engine.rootContext()->setContextProperty(QStringLiteral("theme"), &folioTheme);
+        QQmlComponent component(&engine, QUrl::fromLocalFile(mainQmlPath));
+        QVERIFY2(component.isReady(), qPrintable(component.errorString()));
+        QScopedPointer<QObject> object(component.create());
+        auto *window = qobject_cast<QQuickWindow *>(object.data());
+        QVERIFY(window);
+        window->show();
+        QVERIFY(QTest::qWaitForWindowExposed(window));
+        auto *editor = window->findChild<QQuickItem *>(QStringLiteral("sourceEditor"));
+        QVERIFY(editor);
+        QTextDocument *document = qobject_cast<QQuickTextDocument *>(
+            editor->property("textDocument").value<QObject *>())->textDocument();
+        backend.open(QUrl::fromLocalFile(path));
+        QMetaObject::invokeMethod(editor, "forceActiveFocus");
+
+        const auto text = [&] { return editor->property("text").toString(); };
+        const auto caret = [&] { return editor->property("cursorPosition").toInt(); };
+        const auto selected = [&] { return editor->property("selectedText").toString(); };
+        const auto up = [&] { QTest::keyClick(window, Qt::Key_Up, Qt::AltModifier); };
+        const auto down = [&] { QTest::keyClick(window, Qt::Key_Down, Qt::AltModifier); };
+
+        // The caret's line moves, and the caret with it, at the same column.
+        editor->setProperty("cursorPosition", 5); // t|wo
+        up();
+        QCOMPARE(text(), QStringLiteral("two\none\nthree\n# four"));
+        QCOMPARE(caret(), 1);
+        // Nothing above the first line.
+        up();
+        QCOMPARE(text(), QStringLiteral("two\none\nthree\n# four"));
+        down();
+        down();
+        QCOMPARE(text(), QStringLiteral("one\nthree\ntwo\n# four"));
+        QCOMPARE(caret(), 11);
+
+        // A heading keeps its tighter line wherever it goes.
+        editor->setProperty("cursorPosition", int(text().indexOf("# four")));
+        up();
+        QCOMPARE(text(), QStringLiteral("one\nthree\n# four\ntwo"));
+        QCOMPARE(document->findBlock(caret()).blockFormat().lineHeight(), qreal(120));
+        QCOMPARE(document->findBlockByNumber(3).blockFormat().lineHeight(), qreal(140));
+
+        // Every line the selection touches moves, and stays selected; a
+        // selection ending at a line's start leaves that line alone.
+        QMetaObject::invokeMethod(editor, "select", Q_ARG(int, 5), Q_ARG(int, 17)); // "hree\n# four\n"
+        down();
+        QCOMPARE(text(), QStringLiteral("one\ntwo\nthree\n# four"));
+        QCOMPARE(selected(), QStringLiteral("hree\n# four"));
+        // And nothing below the last line.
+        down();
+        QCOMPARE(text(), QStringLiteral("one\ntwo\nthree\n# four"));
+        up();
+        up();
+        QCOMPARE(text(), QStringLiteral("three\n# four\none\ntwo"));
+        QCOMPARE(selected(), QStringLiteral("hree\n# four"));
+        // The caret stays at the selection's end it was at.
+        QCOMPARE(caret(), 12);
+
+        // Whole lines picked with Shift+Down end at the next line's start,
+        // and still do after the move.
+        editor->setProperty("cursorPosition", 13); // one
+        QTest::keyClick(window, Qt::Key_Down, Qt::ShiftModifier);
+        QCOMPARE(selected(), QStringLiteral("one\n"));
+        up();
+        QCOMPARE(text(), QStringLiteral("three\none\n# four\ntwo"));
+        QCOMPARE(selected(), QStringLiteral("one\n"));
+        QCOMPARE(caret(), 10);
+
+        // Each move is one step to undo.
+        QTest::keyClick(window, Qt::Key_Z, Qt::ControlModifier);
+        QCOMPARE(text(), QStringLiteral("three\n# four\none\ntwo"));
+        while (document->isUndoAvailable())
+            QTest::keyClick(window, Qt::Key_Z, Qt::ControlModifier);
+        QCOMPARE(text(), QString::fromUtf8(contents));
+    }
+
     void opensFilesWithLineHeightAndNoUndo() {
         const QString mainQmlPath = QFINDTESTDATA("../src/Main.qml");
         QVERIFY(!mainQmlPath.isEmpty());
@@ -1716,20 +1809,20 @@ private slots:
         };
         const auto text = [&] { return editor->property("text").toString(); };
 
-        // The space inside the open box: ticked.
+        // The space inside the open box: ticked, and to the bottom of its list.
         click(3);
-        QCOMPARE(text(), QStringLiteral("- [x] open\n- [x] done\nnot - [ ] a box"));
-        // A done box's bracket: unticked.
+        QCOMPARE(text(), QStringLiteral("- [x] done\n- [x] open\nnot - [ ] a box"));
+        // A done box's bracket: unticked, and up to the end of the open ones.
         const int second = int(text().indexOf(QLatin1Char('\n'))) + 1;
         click(second + 2);
-        QCOMPARE(text(), QStringLiteral("- [x] open\n- [ ] done\nnot - [ ] a box"));
+        QCOMPARE(text(), QStringLiteral("- [ ] open\n- [x] done\nnot - [ ] a box"));
         // The words of a todo, and a box that is not at a line's start: no change.
         click(7);
         click(int(text().lastIndexOf(QStringLiteral("[ ]"))) + 1);
-        QCOMPARE(text(), QStringLiteral("- [x] open\n- [ ] done\nnot - [ ] a box"));
-        // Each tick is one step to undo.
+        QCOMPARE(text(), QStringLiteral("- [ ] open\n- [x] done\nnot - [ ] a box"));
+        // Each tick, move and all, is one step to undo.
         QMetaObject::invokeMethod(editor, "undo");
-        QCOMPARE(text(), QStringLiteral("- [x] open\n- [x] done\nnot - [ ] a box"));
+        QCOMPARE(text(), QStringLiteral("- [x] done\n- [x] open\nnot - [ ] a box"));
     }
 
     void showsLinkTooltipUrlAsPlainText() {

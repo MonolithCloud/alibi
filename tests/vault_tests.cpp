@@ -134,6 +134,13 @@ QString syncthingConfig(const QString &directory, quint16 port, const QString &f
 
 } // namespace
 
+// Types text into a window one key at a time, as QTest::keyClicks does for
+// widgets.
+static void typeIn(QWindow *window, const QString &text) {
+    for (const QChar character : text)
+        QTest::keyClick(window, character.toLatin1());
+}
+
 class VaultTest : public QObject {
     Q_OBJECT
 
@@ -1550,25 +1557,24 @@ private slots:
         QTest::keyClick(window, Qt::Key_Up, Qt::ShiftModifier);
         QVERIFY(editor->hasActiveFocus());
 
-        const auto ctrlClick = [&](int position) {
+        const auto clickAt = [&](int position, Qt::KeyboardModifiers modifiers) {
             QRectF box;
             QMetaObject::invokeMethod(editor, "positionToRectangle", Q_RETURN_ARG(QRectF, box),
                                       Q_ARG(int, position));
             const QPointF inside(box.x() + 2, box.y() + box.height() / 2);
-            QTest::mouseClick(window, Qt::LeftButton, Qt::ControlModifier,
-                              editor->mapToScene(inside).toPoint());
+            QTest::mouseClick(window, Qt::LeftButton, modifiers, editor->mapToScene(inside).toPoint());
             QTest::qWait(QGuiApplication::styleHints()->mouseDoubleClickInterval() + 50);
         };
 
-        // A plain click on a link only puts the caret there.
+        // Ctrl+click on a link only puts the caret there, to write in it.
         const int ideasLink = text.indexOf(QStringLiteral("Ideas"));
-        QTest::mouseClick(window, Qt::LeftButton, {}, editor->mapToScene(QPointF(4, 4)).toPoint());
-        QTest::qWait(QGuiApplication::styleHints()->mouseDoubleClickInterval() + 50);
+        clickAt(ideasLink + 1, Qt::ControlModifier);
         QCOMPARE(tabs.currentPath(), home);
+        QVERIFY(qAbs(editor->property("cursorPosition").toInt() - (ideasLink + 1)) <= 1);
 
-        // Ctrl+click opens the note it names in a tab of its own, at the
+        // A click opens the note it names in a tab of its own, at the
         // heading it names.
-        ctrlClick(ideasLink + 1);
+        clickAt(ideasLink + 1, Qt::NoModifier);
         QTRY_COMPARE(tabs.currentPath(), ideas);
         QCOMPARE(tabs.count(), 2);
         const QString ideasText = read(ideas);
@@ -1578,11 +1584,136 @@ private slots:
         QMetaObject::invokeMethod(window, "openNote", Q_ARG(QVariant, home), Q_ARG(QVariant, false));
         QTRY_COMPARE(tabs.currentPath(), home);
         QTRY_VERIFY(editor->property("text").toString().startsWith(QStringLiteral("see")));
-        ctrlClick(text.indexOf(QStringLiteral("a new one")) + 1);
+        clickAt(text.indexOf(QStringLiteral("a new one")) + 1, Qt::NoModifier);
         const QString fresh = dir.filePath(QStringLiteral("Fresh.md"));
         QTRY_COMPARE(tabs.currentPath(), fresh);
         QVERIFY(QFileInfo::exists(fresh));
         QCOMPARE(read(home), QByteArray("see [[Ideas#Later on]]\nsecond [[Fresh|a new one]]\n"));
+    }
+
+    void listsLinkTargetsAndHeadings() {
+        QTemporaryDir dir;
+        QVERIFY(write(dir.filePath(QStringLiteral("Plans.md")), "# Goals\n\n```\n# code\n```\n## Budget\n"));
+        QVERIFY(write(dir.filePath(QStringLiteral("Work/Plans.md")), ""));
+        QVERIFY(write(dir.filePath(QStringLiteral("Work/Day 2.txt")), ""));
+        QVERIFY(write(dir.filePath(QStringLiteral("Work/Day 10.md")), ""));
+        QVERIFY(write(dir.filePath(QStringLiteral(".alibi/trash/Old.md")), ""));
+        QVERIFY(write(dir.filePath(QStringLiteral("photo.png")), ""));
+        SyncthingProvider sync;
+        Vault vault(&sync);
+        vault.setPath(dir.path());
+
+        QStringList listed;
+        for (const QVariant &target : vault.linkTargets()) {
+            const QVariantMap map = target.toMap();
+            listed << map.value(QStringLiteral("name")).toString() + QLatin1Char('|')
+                    + map.value(QStringLiteral("folder")).toString() + QLatin1Char('|')
+                    + map.value(QStringLiteral("insert")).toString();
+        }
+        // By name, numbers as numbers; a name two notes share is written
+        // with its folder.
+        QCOMPARE(listed, (QStringList{QStringLiteral("Day 2|Work|Day 2"), QStringLiteral("Day 10|Work|Day 10"),
+                                      QStringLiteral("Plans||Plans"), QStringLiteral("Plans|Work|Work/Plans")}));
+
+        const QVariantList headings = vault.headingsOf(dir.filePath(QStringLiteral("Plans.md")));
+        QCOMPARE(headings.size(), 2);
+        QCOMPARE(headings.at(1).toMap().value(QStringLiteral("title")).toString(), QStringLiteral("Budget"));
+        QVERIFY(vault.headingsOf(dir.filePath(QStringLiteral("photo.png"))).isEmpty());
+    }
+
+    void windowCompletesWikiLinks() {
+        QTemporaryDir dir;
+        const QString home = dir.filePath(QStringLiteral("Home.md"));
+        QVERIFY(write(home, "x"));
+        QVERIFY(write(dir.filePath(QStringLiteral("Plans.md")), "# Goals\n\n## Budget\n"));
+        QVERIFY(write(dir.filePath(QStringLiteral("Airplane.md")), ""));
+        QVERIFY(write(dir.filePath(QStringLiteral("Zoo.md")), ""));
+        SyncthingProvider sync;
+        Vault vault(&sync);
+        vault.setPath(dir.path());
+        TabList tabs;
+        Backend backend;
+        Outline outline;
+
+        QQmlEngine engine;
+        engine.rootContext()->setContextProperty(QStringLiteral("backend"), &backend);
+        Theme folioTheme(QStringLiteral("/nonexistent/theme"), nullptr, QStringLiteral("/bin/false"),
+                         QStringLiteral("/nonexistent/socket"));
+        engine.rootContext()->setContextProperty(QStringLiteral("theme"), &folioTheme);
+        engine.rootContext()->setContextProperty(QStringLiteral("vault"), &vault);
+        engine.rootContext()->setContextProperty(QStringLiteral("tabs"), &tabs);
+        engine.rootContext()->setContextProperty(QStringLiteral("outline"), &outline);
+        QQmlComponent component(&engine, QUrl::fromLocalFile(QFINDTESTDATA("../src/Main.qml")));
+        QVERIFY2(component.isReady(), qPrintable(component.errorString()));
+        QScopedPointer<QObject> object(component.create());
+        auto *window = qobject_cast<QQuickWindow *>(object.data());
+        QVERIFY(window);
+        window->resize(1200, 800);
+        window->show();
+        QVERIFY(QTest::qWaitForWindowExposed(window));
+        window->requestActivate();
+        QVERIFY(QTest::qWaitForWindowActive(window));
+        auto *editor = window->findChild<QQuickItem *>(QStringLiteral("sourceEditor"));
+        QVERIFY(editor);
+        QMetaObject::invokeMethod(window, "openNote", Q_ARG(QVariant, home), Q_ARG(QVariant, true));
+        QTRY_COMPARE(tabs.currentPath(), home);
+        QTRY_COMPARE(editor->property("text").toString(), QStringLiteral("x"));
+        auto *picker = editor->findChild<QObject *>(QStringLiteral("linkPicker"));
+        QVERIFY(picker);
+        const auto text = [&] { return editor->property("text").toString(); };
+        const auto offered = [&] {
+            QStringList names;
+            for (const QVariant &entry : picker->property("entries").toList())
+                names << entry.toMap().value(QStringLiteral("name")).toString();
+            return names;
+        };
+        editor->forceActiveFocus();
+        editor->setProperty("cursorPosition", 1);
+
+        // "[[" opens the list, which narrows as the name is typed: names
+        // starting so first, then any containing it.
+        typeIn(window, QStringLiteral(" [["));
+        QCOMPARE(text(), QStringLiteral("x [[]]"));
+        QTRY_VERIFY(picker->property("visible").toBool());
+        QCOMPARE(offered(), (QStringList{QStringLiteral("Airplane"), QStringLiteral("Home"),
+                                         QStringLiteral("Plans"), QStringLiteral("Zoo")}));
+        typeIn(window, QStringLiteral("pla"));
+        QTRY_COMPARE(offered(), (QStringList{QStringLiteral("Plans"), QStringLiteral("Airplane")}));
+        // Down, then Up wrapping round, and Enter takes the one in hand,
+        // closing the link with the caret after it.
+        QTest::keyClick(window, Qt::Key_Down);
+        QTest::keyClick(window, Qt::Key_Up);
+        QTest::keyClick(window, Qt::Key_Up);
+        QCOMPARE(picker->property("current").toInt(), 1);
+        QTest::keyClick(window, Qt::Key_Return);
+        QCOMPARE(text(), QStringLiteral("x [[Airplane]]"));
+        QCOMPARE(editor->property("cursorPosition").toInt(), int(text().length()));
+        QTRY_VERIFY(!picker->property("visible").toBool());
+
+        // After a "#", the headings of the note named; Tab takes one too.
+        typeIn(window, QStringLiteral(" [[Plans#bu"));
+        QTRY_COMPARE(offered(), QStringList{QStringLiteral("Budget")});
+        QTest::keyClick(window, Qt::Key_Tab);
+        QCOMPARE(text(), QStringLiteral("x [[Airplane]] [[Plans#Budget]]"));
+
+        // Nothing fits: no list. Escape puts it away for this link, without
+        // the key going anywhere else.
+        typeIn(window, QStringLiteral(" [[qq"));
+        QTest::qWait(50);
+        QVERIFY(!picker->property("visible").toBool());
+        for (int i = 0; i < 2; ++i)
+            QTest::keyClick(window, Qt::Key_Backspace);
+        QTRY_VERIFY(picker->property("visible").toBool());
+        QTest::keyClick(window, Qt::Key_Escape);
+        QTRY_VERIFY(!picker->property("visible").toBool());
+        QTest::keyClick(window, 'z');
+        QTest::qWait(50);
+        QVERIFY(!picker->property("visible").toBool());
+        QCOMPARE(text(), QStringLiteral("x [[Airplane]] [[Plans#Budget]] [[z]]"));
+        // Enter, with the list away, is Enter again.
+        QTest::keyClick(window, Qt::Key_End);
+        QTest::keyClick(window, Qt::Key_Return);
+        QVERIFY(text().endsWith(QLatin1Char('\n')));
     }
 
     void windowOpensDroppedFiles() {
@@ -1733,6 +1864,71 @@ private slots:
         QCOMPARE(text(), QStringLiteral("- [ ] one\n\n- [ ] two"));
         QMetaObject::invokeMethod(editor, "undo");
         QCOMPARE(text(), QStringLiteral("one\n\ntwo"));
+
+        // A ticked todo goes to the bottom of its list, what's nested under it
+        // along; the caret stays on its line, where the next todo comes up.
+        put(QStringLiteral("- [ ] a\n- [ ] b\n  - b's note\n- [x] old\n\nafter"), 6);
+        QTest::keyClick(window, Qt::Key_Return, Qt::ControlModifier);
+        QCOMPARE(text(), QStringLiteral("- [ ] b\n  - b's note\n- [x] old\n- [x] a\n\nafter"));
+        QCOMPARE(editor->property("cursorPosition").toInt(), 6);
+        QTest::keyClick(window, Qt::Key_Return, Qt::ControlModifier);
+        QCOMPARE(text(), QStringLiteral("- [x] old\n- [x] a\n- [x] b\n  - b's note\n\nafter"));
+        // Unticked, it goes up to the end of the open ones (here, the top).
+        put(text(), int(text().indexOf(QStringLiteral("- [x] b"))) + 6);
+        QTest::keyClick(window, Qt::Key_Return, Qt::ControlModifier);
+        QCOMPARE(text(), QStringLiteral("- [ ] b\n  - b's note\n- [x] old\n- [x] a\n\nafter"));
+        // Each, moves and all, is one step to undo.
+        QMetaObject::invokeMethod(editor, "undo");
+        QCOMPARE(text(), QStringLiteral("- [x] old\n- [x] a\n- [x] b\n  - b's note\n\nafter"));
+
+        // Brackets and backticks come in pairs; the closing one typed steps
+        // over its partner, and Backspace in an empty pair takes both.
+        put(QString(), 0);
+        QTest::keyClick(window, '[');
+        QCOMPARE(text(), QStringLiteral("[]"));
+        QTest::keyClick(window, '[');
+        QCOMPARE(text(), QStringLiteral("[[]]"));
+        QCOMPARE(editor->property("cursorPosition").toInt(), 2);
+        QTest::keyClick(window, Qt::Key_Backspace);
+        QCOMPARE(text(), QStringLiteral("[]"));
+        QTest::keyClick(window, Qt::Key_Backspace);
+        QCOMPARE(text(), QString());
+        const QStringList typedAsIs{QStringLiteral("- [ ] milk"), QStringLiteral("[a](b) and `c`"),
+                                    QStringLiteral("```")};
+        for (const QString &typed : typedAsIs) {
+            put(QString(), 0);
+            typeIn(window, typed);
+            QCOMPARE(text(), typed);
+            QCOMPARE(editor->property("cursorPosition").toInt(), int(typed.length()));
+        }
+        // "[" after a list item's marker makes a todo at once, whatever the
+        // marker and indent; typed out whole, the box comes out the same.
+        const QList<QPair<QString, QString>> todos{
+            {QStringLiteral("- [milk"), QStringLiteral("- [ ] milk")},
+            {QStringLiteral("  * [eggs"), QStringLiteral("  * [ ] eggs")},
+            {QStringLiteral("3. [tea"), QStringLiteral("3. [ ] tea")},
+            {QStringLiteral("- [ ] bread"), QStringLiteral("- [ ] bread")},
+            {QStringLiteral("not - [a"), QStringLiteral("not - [a]")}};
+        for (const auto &todo : todos) {
+            put(QString(), 0);
+            typeIn(window, todo.first);
+            QCOMPARE(text(), todo.second);
+        }
+        // One step to undo.
+        put(QStringLiteral("- "), 2);
+        QTest::keyClick(window, '[');
+        QMetaObject::invokeMethod(editor, "undo");
+        QCOMPARE(text(), QStringLiteral("- "));
+
+        // Not in front of a word; around a selection.
+        put(QStringLiteral("word"), 0);
+        QTest::keyClick(window, '(');
+        QCOMPARE(text(), QStringLiteral("(word"));
+        put(QStringLiteral("word"), 0);
+        QMetaObject::invokeMethod(editor, "select", Q_ARG(int, 0), Q_ARG(int, 4));
+        QTest::keyClick(window, '(');
+        QCOMPARE(text(), QStringLiteral("(word)"));
+        QCOMPARE(editor->property("selectedText").toString(), QStringLiteral("word"));
 
         // Ctrl+Alt+number sets the heading level; the same one again undoes it.
         put(QStringLiteral("Title"), 2);

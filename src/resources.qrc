@@ -14,6 +14,7 @@
         <file alias="IconButton.qml">IconButton.qml</file>
         <file alias="NoteTabs.qml">NoteTabs.qml</file>
         <file alias="OutlinePanel.qml">OutlinePanel.qml</file>
+        <file alias="LinkPicker.qml">LinkPicker.qml</file>
         <file alias="SettingsPanel.qml">SettingsPanel.qml</file>
         <file alias="Glyph.qml">Glyph.qml</file>
         <file alias="PlainButton.qml">PlainButton.qml</file>

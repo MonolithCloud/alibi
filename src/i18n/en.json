@@ -21,6 +21,7 @@
   "Bold": "Bold",
   "Cancel": "Cancel",
   "Change Text Size": "Change Text Size",
+  "Click to open, Ctrl+click to edit": "Click to open, Ctrl+click to edit",
   "Close": "Close",
   "Close Find": "Close Find",
   "Close Tab": "Close Tab",
@@ -67,6 +68,7 @@
   "Move %1 to %2": "Move %1 to %2",
   "Move %1 to the vault's trash? It stays in .alibi/trash until you delete it there.": "Move %1 to the vault's trash? It stays in .alibi/trash until you delete it there.",
   "Move the folder %1 and everything in it to the vault's trash? It stays in .alibi/trash until you delete it there.": "Move the folder %1 and everything in it to the vault's trash? It stays in .alibi/trash until you delete it there.",
+  "Move Line Up or Down": "Move Line Up or Down",
   "Move to trash": "Move to trash",
   "New Note": "New Note",
   "New file %1": "New file %1",
@@ -170,7 +172,6 @@
   "Made the note %1.": "Made the note %1.",
   "%1 isn't there.": "%1 isn't there.",
   "%1 (a new note)": "%1 (a new note)",
-  "Ctrl+click to open": "Ctrl+click to open",
   "A note can't be named %1.": "A note can't be named %1.",
   "Could not create the note %1.": "Could not create the note %1."
 }

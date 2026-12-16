@@ -12,6 +12,7 @@
 
 #include <algorithm>
 
+#include "outline.h"
 #include "syncprovider.h"
 
 namespace {
@@ -586,6 +587,49 @@ QString Vault::resolveLink(const QString &target, const QString &fromPath) const
         }
     }
     return best;
+}
+
+QVariantList Vault::linkTargets() const {
+    struct Target { QString name, folder, key; };
+    QList<Target> targets;
+    QHash<QString, int> names;
+    if (m_path.isEmpty())
+        return {};
+    QDirIterator it(m_path, QDir::Files, QDirIterator::Subdirectories);
+    while (it.hasNext()) {
+        const QString path = it.next();
+        const QString relative = path.mid(m_path.length() + 1);
+        if (relative.startsWith(QLatin1Char('.')) || relative.contains(QStringLiteral("/."))
+                || !isNoteName(it.fileName()))
+            continue;
+        const QFileInfo info(relative);
+        const QString folder = info.path() == QStringLiteral(".") ? QString() : info.path();
+        targets.append({info.completeBaseName(), folder, relative.left(relative.length() - info.suffix().length() - 1)});
+        ++names[info.completeBaseName().toLower()];
+    }
+    QCollator collator;
+    collator.setNumericMode(true);
+    collator.setCaseSensitivity(Qt::CaseInsensitive);
+    std::sort(targets.begin(), targets.end(), [&](const Target &a, const Target &b) {
+        const int byName = collator.compare(a.name, b.name);
+        return byName != 0 ? byName < 0 : collator.compare(a.folder, b.folder) < 0;
+    });
+    QVariantList list;
+    for (const Target &target : targets)
+        list.append(QVariantMap{
+            {QStringLiteral("name"), target.name},
+            {QStringLiteral("folder"), target.folder},
+            {QStringLiteral("insert"), names.value(target.name.toLower()) > 1 ? target.key : target.name}});
+    return list;
+}
+
+QVariantList Vault::headingsOf(const QString &path) const {
+    if (path.isEmpty() || !isTextFile(path))
+        return {};
+    QFile file(path);
+    if (!file.open(QIODevice::ReadOnly))
+        return {};
+    return Outline::headings(QString::fromUtf8(file.readAll()));
 }
 
 QString Vault::createLinkedNote(const QString &target) {

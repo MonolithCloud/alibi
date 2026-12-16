@@ -344,12 +344,105 @@ ApplicationWindow {
             editor.select(start, start + replacement.length);
     }
 
+    // Ctrl+Enter: ticks or unticks the todos on the selected lines (or the
+    // caret's), gives other lines a box, and then settles the lists.
     function toggleTodo() {
-        rewriteLines(AlibiEditing.toggleTodo);
+        var text = backend.documentText();
+        var lines = text.split("\n");
+        var firstLine = lineIndexAt(text, editor.selectionStart);
+        var lastLine = lineIndexAt(text, Math.max(editor.selectionStart, editor.selectionEnd - 1));
+        var single = firstLine === lastLine;
+        var changed = lines.slice();
+        for (var i = firstLine; i <= lastLine; ++i) {
+            if (!single && lines[i].trim() === "")
+                continue;
+            changed[i] = AlibiEditing.toggleTodo(lines[i]);
+        }
+        editor.forceActiveFocus();
+        settleTodoLines(lines, changed, single ? -1 : firstLine, single ? -1 : lastLine);
+    }
+
+    // Alibi: which line of text a position is on, counted from 0.
+    function lineIndexAt(text, position) {
+        var count = 0;
+        for (var at = text.indexOf("\n"); at >= 0 && at < position; at = text.indexOf("\n", at + 1))
+            ++count;
+        return count;
+    }
+
+    function lineStartIn(lines, index) {
+        var position = 0;
+        for (var i = 0; i < index; ++i)
+            position += lines[i].length + 1;
+        return position;
+    }
+
+    // Alibi: writes newLines over the note's lines, changing only the stretch
+    // that differs, as one step to undo.
+    function replaceLines(oldLines, newLines) {
+        var first = 0;
+        while (first < oldLines.length && first < newLines.length && oldLines[first] === newLines[first])
+            ++first;
+        if (first === oldLines.length && first === newLines.length)
+            return false;
+        var same = 0;
+        while (same < oldLines.length - first && same < newLines.length - first
+               && oldLines[oldLines.length - 1 - same] === newLines[newLines.length - 1 - same])
+            ++same;
+        var start = lineStartIn(oldLines, first);
+        var oldStretch = oldLines.slice(first, oldLines.length - same).join("\n");
+        editor.replaceText(start, start + oldStretch.length,
+                           newLines.slice(first, newLines.length - same).join("\n"));
+        return true;
+    }
+
+    // Alibi: after lines are rewritten (changed, from lines), a todo that was
+    // ticked goes to the bottom of its list and one unticked up to the end of
+    // the open ones, as one step to undo. The caret stays on its line, so the
+    // next todo comes to it, ready to tick in turn; rewritten lines that
+    // didn't move stay selected (selectFirst to selectLast, -1 for none).
+    function settleTodoLines(lines, changed, selectFirst, selectLast) {
+        var text = lines.join("\n");
+        var caretLine = lineIndexAt(text, editor.cursorPosition);
+        var column = editor.cursorPosition - lineStartIn(lines, caretLine);
+        var settle = [];
+        for (var i = 0; i < lines.length; ++i) {
+            var before = AlibiEditing.todoState(lines[i]);
+            if (changed[i] !== lines[i] && before !== "" && AlibiEditing.todoState(changed[i]) !== before)
+                settle.push(i);
+        }
+        var settled = AlibiEditing.settleTodos(changed, settle);
+        var moved = settle.some(function(line) { return settled.newIndex[line] !== line; });
+        if (!replaceLines(lines, settled.lines))
+            return;
+        var after = settled.lines;
+        if (selectFirst >= 0 && !moved) {
+            var start = lineStartIn(after, selectFirst);
+            editor.select(start, lineStartIn(after, selectLast) + after[selectLast].length);
+            return;
+        }
+        var shift = moved ? 0 : after[caretLine].length - lines[caretLine].length;
+        editor.cursorPosition = lineStartIn(after, caretLine)
+            + Math.max(0, Math.min(after[caretLine].length, column + shift));
     }
 
     function setHeading(level) {
         rewriteLines(function(line) { return AlibiEditing.setHeading(line, level); });
+    }
+
+    // Alt+Up/Down: the caret's line, or every line the selection touches,
+    // trades places with its neighbour; the caret or selection goes along.
+    function moveLines(direction) {
+        var caret = editor.cursorPosition;
+        var anchor = caret === editor.selectionStart ? editor.selectionEnd : editor.selectionStart;
+        var move = AlibiEditing.moveLines(backend.documentText(), anchor, caret, direction);
+        if (!move)
+            return;
+        editor.replaceText(move.start, move.end, move.text);
+        // The caret stays at the same end, so Shift+arrows carry on as before.
+        editor.cursorPosition = move.anchor;
+        if (move.caret !== move.anchor)
+            editor.moveCursorSelection(move.caret, TextEdit.SelectCharacters);
     }
 
     // Puts the caret at a heading's title and the heading near the top.
@@ -829,6 +922,10 @@ ApplicationWindow {
     Shortcut { sequence: "Ctrl+Alt+4"; enabled: editor.activeFocus; onActivated: win.setHeading(4) }
     Shortcut { sequence: "Ctrl+Alt+5"; enabled: editor.activeFocus; onActivated: win.setHeading(5) }
     Shortcut { sequence: "Ctrl+Alt+6"; enabled: editor.activeFocus; onActivated: win.setHeading(6) }
+
+    // Alt+Up and Alt+Down move the line, or the selected lines, up or down.
+    Shortcut { sequence: "Alt+Up"; enabled: editor.activeFocus; autoRepeat: true; onActivated: win.moveLines(-1) }
+    Shortcut { sequence: "Alt+Down"; enabled: editor.activeFocus; autoRepeat: true; onActivated: win.moveLines(1) }
 
     // Alibi: the settings, also behind the gear in the sidebar.
     Shortcut {
@@ -1982,6 +2079,29 @@ ApplicationWindow {
                         return;
                     }
 
+                    // Alibi: the link picker takes the keys that move in it.
+                    if (linkPicker.visible && handleLinkPickerKey(event)) {
+                        event.accepted = true;
+                        return;
+                    }
+                    // Alibi: brackets and backticks come in pairs, and
+                    // Backspace in an empty pair takes both.
+                    if (event.text.length === 1
+                            && !(event.modifiers & (Qt.ControlModifier | Qt.MetaModifier))
+                            && typePaired(event.text)) {
+                        event.accepted = true;
+                        return;
+                    }
+                    if (event.key === Qt.Key_Backspace && event.modifiers === Qt.NoModifier
+                            && selectionStart === selectionEnd && cursorPosition > 0) {
+                        var pair = getText(cursorPosition - 1, cursorPosition + 1);
+                        if (pair.length === 2 && AlibiEditing.isEmptyPair(pair.charAt(0), pair.charAt(1))) {
+                            EditorMutations.replaceRange(editor, cursorPosition - 1, cursorPosition + 1, "");
+                            event.accepted = true;
+                            return;
+                        }
+                    }
+
                     var pageKey = event.key === Qt.Key_PageDown || event.key === Qt.Key_PageUp;
                     var documentEdgeKey = (event.key === Qt.Key_Home || event.key === Qt.Key_End)
                         && (event.modifiers & Qt.ControlModifier);
@@ -2023,8 +2143,147 @@ ApplicationWindow {
                     }
                 }
 
+                // Alibi: an opening bracket or backtick brings its partner,
+                // with the caret (or the selection) between them; a closing
+                // one typed where it already stands steps over it.
+                function typePaired(character) {
+                    // "- [" becomes "- [ ] ", a todo ready for its words.
+                    if (selectionStart === selectionEnd) {
+                        var lineStart = rawText().lastIndexOf("\n", cursorPosition - 1) + 1;
+                        var lineEnd = rawText().indexOf("\n", cursorPosition);
+                        var before = getText(lineStart, cursorPosition);
+                        var after = getText(cursorPosition, lineEnd < 0 ? length : lineEnd);
+                        var box = AlibiEditing.todoBoxFor(character, before);
+                        if (box !== "") {
+                            EditorMutations.replaceRange(editor, cursorPosition, cursorPosition, box);
+                            return true;
+                        }
+                        if (AlibiEditing.repeatsTodoBox(character, before, after))
+                            return true;
+                    }
+                    var closing = AlibiEditing.closingFor(character);
+                    if (selectionStart !== selectionEnd) {
+                        if (closing === "")
+                            return false;
+                        var selected = getText(selectionStart, selectionEnd);
+                        EditorMutations.replaceRange(editor, selectionStart, selectionEnd,
+                                                     character + selected + closing,
+                                                     1, 1 + selected.length);
+                        return true;
+                    }
+                    var at = cursorPosition;
+                    var next = getText(at, at + 1);
+                    if (AlibiEditing.isClosing(character) && next === character) {
+                        cursorPosition = at + 1;
+                        return true;
+                    }
+                    if (!AlibiEditing.shouldPair(character, at > 0 ? getText(at - 1, at) : "", next))
+                        return false;
+                    EditorMutations.replaceRange(editor, at, at, character + closing, 1, 1);
+                    return true;
+                }
+
+                // Alibi: the [[wiki link]] being typed at the caret (from
+                // AlibiEditing.wikiLinkTyped), and the one Escape put away.
+                property var linkTyped: null
+                property int linkDismissed: -1
+                property var linkTargets: []
+                // The headings of the note a "[[Note#" names (this note's
+                // when none is), looked up when the name changes.
+                property string linkHeadingsNote: ""
+                property var linkHeadings: []
+
+                function updateLinkTyped() {
+                    var typed = activeFocus && selectionStart === selectionEnd && win.vaultRef
+                        ? AlibiEditing.wikiLinkTyped(rawText(), cursorPosition) : null;
+                    if (typed && !linkTyped)
+                        linkTargets = win.vaultRef.linkTargets();
+                    if (!typed)
+                        linkDismissed = -1;
+                    if (typed && typed.heading !== null) {
+                        var name = typed.name.trim();
+                        if (name === "") {
+                            linkHeadings = win.outlineRef ? win.outlineRef.headings(rawText()) : [];
+                        } else if (name !== linkHeadingsNote || !linkTyped || linkTyped.heading === null) {
+                            var path = win.vaultRef.resolveLink(name, win.vaultRef.pathFor(backend.fileUrl));
+                            linkHeadings = path === "" ? [] : win.vaultRef.headingsOf(path);
+                        }
+                        linkHeadingsNote = name;
+                    }
+                    linkTyped = typed;
+                }
+                onCursorPositionChanged: Qt.callLater(updateLinkTyped)
+                onActiveFocusChanged: Qt.callLater(updateLinkTyped)
+
+                // What the picker offers: notes by name, or after a "#" the
+                // headings of the note named (this one when none is).
+                readonly property var linkEntries: {
+                    if (!linkTyped)
+                        return [];
+                    if (linkTyped.heading === null)
+                        return AlibiEditing.rankByName(linkTargets, linkTyped.name, 50).map(function(target) {
+                            return { name: target.name, detail: target.folder, insert: target.insert };
+                        });
+                    return AlibiEditing.rankByName(linkHeadings.map(function(heading) {
+                        return { name: heading.title, detail: "#".repeat(heading.level), insert: heading.title };
+                    }), linkTyped.heading, 50);
+                }
+
+                // Puts the chosen name (or heading) in the link, closes it,
+                // and leaves the caret after it.
+                function chooseLink(entry) {
+                    var typed = linkTyped;
+                    if (!typed)
+                        return;
+                    var from = typed.heading === null ? typed.start : typed.start + typed.name.length + 1;
+                    var at = cursorPosition;
+                    var closed = getText(at, at + 2) === "]]";
+                    EditorMutations.replaceRange(editor, from, closed ? at + 2 : at, entry.insert + "]]");
+                    forceActiveFocus();
+                }
+
+                function handleLinkPickerKey(event) {
+                    if (event.modifiers & (Qt.ControlModifier | Qt.AltModifier | Qt.MetaModifier))
+                        return false;
+                    switch (event.key) {
+                    case Qt.Key_Up: linkPicker.move(-1); return true;
+                    case Qt.Key_Down: linkPicker.move(1); return true;
+                    case Qt.Key_Return:
+                    case Qt.Key_Enter:
+                    case Qt.Key_Tab: linkPicker.choose(); return true;
+                    case Qt.Key_Escape: linkDismissed = linkTyped.start; return true;
+                    }
+                    return false;
+                }
+
+                // Escape goes to the picker before any window shortcut.
+                Keys.onShortcutOverride: function(event) {
+                    if (linkPicker.visible && event.key === Qt.Key_Escape)
+                        event.accepted = true;
+                }
+
+                LinkPicker {
+                    id: linkPicker
+                    objectName: "linkPicker"
+                    visible: editor.linkTyped !== null && editor.activeFocus
+                             && editor.linkDismissed !== editor.linkTyped.start
+                             && editor.linkEntries.length > 0
+                    entries: editor.linkEntries
+                    // Under the link's "[[", so it holds still while the name is typed.
+                    x: Math.max(0, (editor.linkTyped ? editor.positionToRectangle(Math.max(0, editor.linkTyped.start - 2)).x
+                                                     : editor.cursorRectangle.x) - 10)
+                    // Below the caret's line, or above it near the window's bottom.
+                    y: {
+                        var below = editor.cursorRectangle.y + editor.cursorRectangle.height + 4;
+                        var bottom = editor.mapToItem(null, 0, below).y + height;
+                        return bottom < win.height - 8 ? below : editor.cursorRectangle.y - height - 4;
+                    }
+                    onChosen: (entry) => editor.chooseLink(entry)
+                }
+
                 onTextChanged: {
                     hoveredLinkUrl = "";
+                    Qt.callLater(updateLinkTyped);
                     if (win.searchUpdating)
                         return;
                     var contentChanged = backend.editorTextChanged();
@@ -2055,7 +2314,8 @@ ApplicationWindow {
                 }
                 property real linkHoverX: 0
                 property real linkHoverY: 0
-                // Alibi: Ctrl held over a link, which a click then follows.
+                // Alibi: over a link a click follows (not with Ctrl held,
+                // which clicks into it instead).
                 property bool linkReady: false
 
                 function wikiLinkUnder(x, y) {
@@ -2125,7 +2385,7 @@ ApplicationWindow {
                         editor.linkHoverY = mouse.y;
                         editor.hoveredLinkUrl = editor.linkUrlUnder(mouse.x, mouse.y);
                         editor.hoveredWikiLink = editor.wikiLinkUnder(mouse.x, mouse.y);
-                        editor.linkReady = (mouse.modifiers & Qt.ControlModifier)
+                        editor.linkReady = !(mouse.modifiers & Qt.ControlModifier)
                             && (editor.hoveredLinkUrl !== "" || editor.hoveredWikiLink !== "");
                         editor.overTodoBox = editor.todoBoxUnder(mouse.x, mouse.y) >= 0;
                     }
@@ -2137,37 +2397,32 @@ ApplicationWindow {
                     }
                 }
 
-                // Alibi: Ctrl+click follows a link: a web address to the
-                // browser, a [[wiki link]] to its note. A plain click only
-                // puts the caret there, so writing in a link stays easy.
+                // Alibi: a click on a todo's box ticks or unticks it, and a
+                // click on a link follows it: a web address to the browser, a
+                // [[wiki link]] to its note. A drag still selects, and
+                // Ctrl+click only puts the caret, for writing in a link.
                 TapHandler {
                     objectName: "linkFollower"
                     acceptedButtons: Qt.LeftButton
-                    acceptedModifiers: Qt.ControlModifier
+                    acceptedModifiers: Qt.NoModifier
                     onTapped: function(point) {
                         var x = point.position.x, y = point.position.y;
+                        var box = editor.todoBoxUnder(x, y);
+                        if (box >= 0) {
+                            var text = backend.documentText();
+                            var lines = text.split("\n");
+                            var changed = lines.slice();
+                            var line = win.lineIndexAt(text, box);
+                            changed[line] = AlibiEditing.toggleTodo(lines[line]);
+                            win.settleTodoLines(lines, changed, -1, -1);
+                            return;
+                        }
                         var wiki = editor.wikiLinkUnder(x, y);
                         var url = wiki === "" ? editor.linkUrlUnder(x, y) : "";
                         if (wiki !== "")
                             win.followWikiLink(wiki);
                         else if (url !== "")
                             win.followLink(url);
-                    }
-                }
-
-                // Alibi: a click on a todo's box ticks or unticks it, as one
-                // step to undo; the caret stays where the click put it.
-                TapHandler {
-                    acceptedButtons: Qt.LeftButton
-                    acceptedModifiers: Qt.NoModifier
-                    onTapped: function(point) {
-                        var box = editor.todoBoxUnder(point.position.x, point.position.y);
-                        if (box < 0)
-                            return;
-                        var done = editor.getText(box + 1, box + 2) !== " ";
-                        var caret = editor.cursorPosition;
-                        editor.replaceText(box + 1, box + 2, done ? " " : "x");
-                        editor.cursorPosition = caret;
                     }
                 }
 
@@ -2194,7 +2449,7 @@ ApplicationWindow {
                         Label {
                             objectName: "linkTooltipHint"
                             textFormat: Text.PlainText
-                            text: qsTr("Ctrl+click to open")
+                            text: qsTr("Click to open, Ctrl+click to edit")
                             color: win.mutedColor
                             font.pixelSize: win.scaledSize(11)
                         }

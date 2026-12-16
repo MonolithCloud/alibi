@@ -108,6 +108,14 @@ public:
     // Obsidian finds it: by name anywhere in the vault, the one beside the
     // linking note first, then the one nearest the top. "" when none has it.
     Q_INVOKABLE QString resolveLink(const QString &target, const QString &fromPath) const;
+    // Every note a [[wiki link]] can name, for completing one as it's typed:
+    // name (the file's name without its extension), folder (relative to the
+    // vault, "" at the top) and insert (what to write between the brackets:
+    // the name, or the folder and name when another note has the same name),
+    // sorted by name.
+    Q_INVOKABLE QVariantList linkTargets() const;
+    // The headings of a note in the vault, as the outline lists them.
+    Q_INVOKABLE QVariantList headingsOf(const QString &path) const;
     // Creates the note a link names that none has yet, at the vault's top or
     // in the folders it names, and returns its path ("" if it can't be).
     Q_INVOKABLE QString createLinkedNote(const QString &target);
