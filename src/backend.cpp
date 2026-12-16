@@ -413,6 +413,9 @@ void Backend::attachDocument(QObject *textDocument) {
     m_highlighter = new MarkdownHighlighter(m_document);
     m_highlighter->setTheme(m_darkMode, m_themeBackground, m_themeForeground, m_themeAccent,
                             m_themePanelBackground, m_themeHighlight, m_themeHeadingColors);
+    if (m_linkExists)
+        m_highlighter->setLinkResolver(m_linkExists);
+    m_highlighter->setCaret(m_caretPosition);
 
     connect(m_document, &QTextDocument::contentsChange, this,
             [this](int position, int, int charsAdded) {
@@ -1660,4 +1663,31 @@ void Backend::reapplyTypographyToChange() {
     setLineHeights(cursor, m_document, start, end);
     cursor.endEditBlock();
     m_formattingTypography = false;
+}
+
+void Backend::setCaretPosition(int position) {
+    m_caretPosition = position;
+    if (m_highlighter)
+        m_highlighter->setCaret(position);
+}
+
+QVariantList Backend::linkMarks() const {
+    QVariantList marks;
+    if (m_highlighter) {
+        for (const auto &mark : m_highlighter->linkMarks())
+            marks.append(QVariantMap{{QStringLiteral("position"), mark.position},
+                                     {QStringLiteral("glyph"), mark.glyph}});
+    }
+    return marks;
+}
+
+void Backend::setLinkResolver(std::function<bool(const QString &)> exists) {
+    m_linkExists = std::move(exists);
+    if (m_highlighter)
+        m_highlighter->setLinkResolver(m_linkExists);
+}
+
+void Backend::refreshLinks() {
+    if (m_highlighter)
+        m_highlighter->refreshLinks();
 }

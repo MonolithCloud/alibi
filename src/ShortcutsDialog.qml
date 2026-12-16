@@ -49,6 +49,7 @@ Dialog {
         { key: "Ctrl+Alt+1 … 6", desc: qsTr("Heading Level") },
         { key: "Ctrl+Alt+0", desc: qsTr("Plain Paragraph") },
         { key: "Alt+↑ / Alt+↓", desc: qsTr("Move Line Up or Down") },
+        { key: "Alt+← / Alt+→", desc: qsTr("Back or Forward Through Followed Links") },
         { key: "Ctrl+Shift+C", desc: qsTr("Copy as HTML") },
         { key: "Ctrl+= / Ctrl++", desc: qsTr("Increase Text Size") },
         { key: "Ctrl+-", desc: qsTr("Decrease Text Size") },

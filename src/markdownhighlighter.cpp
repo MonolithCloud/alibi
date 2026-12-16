@@ -208,6 +208,22 @@ void MarkdownHighlighter::rebuildFormats() {
     m_linkFormat.setForeground(link);
     m_linkFormat.setFontUnderline(true);
 
+    m_missingLinkFormat = m_linkFormat;
+    m_missingLinkFormat.setForeground(mix(background, link, 0.5));
+
+    // Alibi: hidden syntax takes no room: the smallest font, its letters
+    // pulled back by their own width, in the page's colour.
+    m_hiddenMarkerFormat = QTextCharFormat();
+    m_hiddenMarkerFormat.setForeground(background);
+    m_hiddenMarkerFormat.setFontPointSize(1.0);
+    QFont hiddenFont = base;
+    hiddenFont.setPointSizeF(1.0);
+    m_hiddenMarkerFormat.setFontLetterSpacingType(QFont::AbsoluteSpacing);
+    m_hiddenMarkerFormat.setFontLetterSpacing(-QFontMetricsF(hiddenFont).horizontalAdvance(QLatin1Char('[')));
+
+    m_clearFormat = QTextCharFormat();
+    m_clearFormat.setForeground(QColor(Qt::transparent));
+
     m_searchFormat = QTextCharFormat();
     // Alibi: matches in the theme's yellow, mixed into the page so the text
     // over them still reads; the current one stronger.
@@ -406,6 +422,8 @@ void MarkdownHighlighter::highlightSearch(const QString &text) {
             : m_searchFormat.background();
         for (int i = from; i < from + length; ++i) {
             QTextCharFormat format = this->format(i);
+            if (format == m_hiddenMarkerFormat)
+                continue;
             format.setBackground(background);
             setFormat(i, 1, format);
         }
@@ -509,27 +527,171 @@ void MarkdownHighlighter::highlightInline(const QString &text) {
                      [](const InlineMarkup &a, const InlineMarkup &b) {
                          return a.content.length > b.content.length;
                      });
+    // Alibi: what a [[wiki link]] shows is what follows its "|", when it has
+    // one; the target before it is syntax.
+    const auto aliasTarget = [](const InlineMarkup &item) -> Span {
+        if (item.kind != InlineKind::WikiLink || item.destination.length >= item.content.length)
+            return {item.content.start, 0};
+        return {item.content.start, item.destination.length + 1};
+    };
     for (const InlineMarkup &item : markup) {
+        const bool missing = item.kind == InlineKind::WikiLink && m_linkExists
+            && !m_linkExists(text.mid(item.destination.start, item.destination.length));
         const QTextCharFormat &contentFormat =
             item.kind == InlineKind::Bold ? m_boldFormat
             : item.kind == InlineKind::Italic ? m_italicFormat
             : item.kind == InlineKind::Strikethrough ? struck
-                                                     : m_linkFormat;
-        for (int i = item.content.start; i < item.content.start + item.content.length; ++i) {
+            : missing ? m_missingLinkFormat
+                      : m_linkFormat;
+        const int from = item.content.start + aliasTarget(item).length;
+        for (int i = from; i < item.content.start + item.content.length; ++i) {
             if (!inCode[i] || item.kind == InlineKind::Strikethrough)
                 mergeFormat(i, contentFormat);
         }
     }
 
-    // Alibi: the markers always show, receding as a heading's # and a list's
-    // - do, rather than hiding while the caret is away: what is on the page
-    // is what is in the file. Last, so no enclosing style colours them.
+    // Alibi: the markers of bold, italic and strikethrough always show,
+    // receding as a heading's # and a list's - do: what is on the page is
+    // what is in the file. A link's syntax is long and says little, so it
+    // shows only while the caret is at that link, as in Obsidian. Last, so
+    // no enclosing style colours them.
+    const int caret = !m_caret.isNull() && m_caret.block() == currentBlock()
+        ? m_caret.positionInBlock() : -1;
     for (const InlineMarkup &item : markup) {
-        for (const Span &marker : item.markers) {
-            for (int i = marker.start; i < marker.start + marker.length; ++i)
-                mergeFormat(i, m_markerFormat);
+        const Span target = aliasTarget(item);
+        if (!isLink(item) || showsSyntax(item, caret)) {
+            for (const Span &marker : {item.markers[0], item.markers[1], target}) {
+                for (int i = marker.start; i < marker.start + marker.length; ++i)
+                    mergeFormat(i, m_markerFormat);
+            }
+            continue;
+        }
+        Span closing = item.markers[1];
+        Span leadingHash{item.content.start, 0};
+        for (const LinkMark &mark : marksIn(text, caret)) {
+            // The character under a mark stays as wide as ever, drawn clear.
+            if (mark.position == closing.start)
+                closing = {closing.start + 1, closing.length - 1};
+            if (mark.position >= item.markers[0].start && mark.position < closing.start + closing.length)
+                mergeFormat(mark.position, m_clearFormat);
+        }
+        // [[#Heading]] names a heading of this note: just the heading shows.
+        if (item.kind == InlineKind::WikiLink && target.length == 0
+                && text.at(item.content.start) == QLatin1Char('#'))
+            leadingHash.length = 1;
+        for (const Span &marker : {item.markers[0], closing, target, leadingHash}) {
+            if (marker.length > 0)
+                setFormat(marker.start, marker.length, m_hiddenMarkerFormat);
         }
     }
+}
+
+QList<MarkdownHighlighter::LinkMark> MarkdownHighlighter::marksIn(const QString &text, int caretInBlock) {
+    QList<LinkMark> marks;
+    if (!text.contains(QLatin1Char('[')))
+        return marks;
+    for (const InlineMarkup &item : inlineMarkup(text)) {
+        if (!isLink(item) || showsSyntax(item, caretInBlock))
+            continue;
+        const QString destination = text.mid(item.destination.start, item.destination.length);
+        if (item.kind == InlineKind::Link && isWebAddress(destination)) {
+            marks.append({item.markers[1].start, QStringLiteral("\u2197")});
+        } else if (item.kind == InlineKind::WikiLink
+                   && item.destination.length == item.content.length) {
+            const int hash = int(destination.indexOf(QLatin1Char('#')));
+            if (hash > 0 && hash < destination.length() - 1)
+                marks.append({item.destination.start + hash, QStringLiteral("\u203a")});
+        }
+    }
+    return marks;
+}
+
+bool MarkdownHighlighter::isLink(const InlineMarkup &item) {
+    // A bare address has no syntax to hide.
+    return item.kind == InlineKind::WikiLink
+        || (item.kind == InlineKind::Link && item.markers[0].length > 0);
+}
+
+bool MarkdownHighlighter::showsSyntax(const InlineMarkup &item, int caretInBlock) {
+    return caretInBlock >= item.markers[0].start
+        && caretInBlock <= item.markers[1].start + item.markers[1].length;
+}
+
+bool MarkdownHighlighter::isWebAddress(const QString &destination) {
+    static const QRegularExpression scheme(QStringLiteral("^[a-z][a-z0-9+.-]*:"),
+                                           QRegularExpression::CaseInsensitiveOption);
+    const QString trimmed = destination.trimmed();
+    return trimmed.startsWith(QLatin1String("www."), Qt::CaseInsensitive)
+        || (scheme.match(trimmed).hasMatch() && !trimmed.startsWith(QLatin1String("file:"), Qt::CaseInsensitive));
+}
+
+void MarkdownHighlighter::setLinkResolver(std::function<bool(const QString &)> exists) {
+    m_linkExists = std::move(exists);
+    refreshLinks();
+}
+
+void MarkdownHighlighter::refreshLinks() {
+    if (document())
+        rehighlightAll();
+}
+
+void MarkdownHighlighter::setCaret(int position) {
+    if (!document())
+        return;
+    const int clamped = qBound(0, position, document()->characterCount() - 1);
+    if (!m_caret.isNull() && m_caret.position() == clamped)
+        return;
+
+    const bool hadCaret = !m_caret.isNull();
+    const QTextBlock left = hadCaret ? m_caret.block() : QTextBlock();
+    const int oldOffset = hadCaret ? m_caret.positionInBlock() : -1;
+    if (!hadCaret) {
+        m_caret = QTextCursor(document());
+        // Loading a file inserts at the caret, which must not drag it along
+        // to the end; the editor reports where it really went.
+        m_caret.setKeepPositionOnInsert(true);
+    }
+    m_caret.setPosition(clamped);
+    const QTextBlock entered = m_caret.block();
+    const int newOffset = m_caret.positionInBlock();
+
+    // Only a line whose links the caret came to or left is drawn again.
+    const auto changes = [](const QTextBlock &block, int before, int after) {
+        if (!block.isValid() || block.userState() >= InsideFence
+                || block.previous().userState() >= InsideFence)
+            return false;
+        const QString text = block.text();
+        if (!text.contains(QLatin1Char('[')))
+            return false;
+        const QList<InlineMarkup> markup = inlineMarkup(text);
+        return std::any_of(markup.cbegin(), markup.cend(), [&](const InlineMarkup &item) {
+            return isLink(item) && showsSyntax(item, before) != showsSyntax(item, after);
+        });
+    };
+    if (left != entered) {
+        if (changes(left, oldOffset, -1))
+            rehighlightBlock(left);
+        if (changes(entered, -1, newOffset))
+            rehighlightBlock(entered);
+    } else if (changes(entered, oldOffset, newOffset)) {
+        rehighlightBlock(entered);
+    }
+}
+
+QList<MarkdownHighlighter::LinkMark> MarkdownHighlighter::linkMarks() const {
+    QList<LinkMark> marks;
+    if (!document())
+        return marks;
+    for (QTextBlock block = document()->begin(); block.isValid(); block = block.next()) {
+        if (block.userState() >= InsideFence || block.previous().userState() >= InsideFence)
+            continue;
+        const int caret = !m_caret.isNull() && m_caret.block() == block ? m_caret.positionInBlock() : -1;
+        for (LinkMark mark : marksIn(block.text(), caret)) {
+            mark.position += block.position();
+            marks.append(mark);
+        }
+    }
+    return marks;
 }
 
 QList<MarkdownHighlighter::Span> MarkdownHighlighter::codeSpans(const QString &text) {

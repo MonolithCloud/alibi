@@ -5,6 +5,8 @@
 #include <QTextCharFormat>
 #include <QTextCursor>
 
+#include <functional>
+
 class MarkdownHighlighter : public QSyntaxHighlighter {
     Q_OBJECT
 
@@ -18,6 +20,29 @@ public:
     // Alibi: how much larger a heading of each level (1 to 6) is than the
     // body text, so a chapter reads apart from its sections.
     static qreal headingScale(int level);
+    // Alibi: where the caret is. A link's syntax ([[ ]], the target before
+    // a "|", a Markdown link's brackets and address) hides while the caret is
+    // away from that link, as Obsidian's Live Preview does, and shows while
+    // it is in or against it, to be edited. Only the lines it leaves and
+    // enters are drawn again. Other markers always show.
+    void setCaret(int position);
+    // Alibi: whether the note a [[wiki link]] names exists; one that doesn't
+    // is drawn fainter. Unset, every link counts as there.
+    void setLinkResolver(std::function<bool(const QString &)> exists);
+    // Draws every link again, as after notes come or go.
+    void refreshLinks();
+    // Alibi: marks the window draws over characters a hidden link keeps
+    // clear (their width, no colour): a ↗ on the "]" closing a Markdown link
+    // to a web address, and a › on the "#" between a [[note#heading]]'s
+    // note and heading. Document positions, in order.
+    struct LinkMark {
+        int position;
+        QString glyph;
+    };
+    QList<LinkMark> linkMarks() const;
+    // A destination that opens in the browser (or another app) rather than
+    // in Alibi: one with a scheme other than file:, or starting www.
+    static bool isWebAddress(const QString &destination);
     void setSearch(const QString &query, int currentMatchStart);
     void clearCurrentMatch();
     void refreshFont();
@@ -111,6 +136,18 @@ private:
     QTextCharFormat m_doneBoxFormat;
     QTextCharFormat m_doneTaskFormat;
     QTextCharFormat m_linkFormat;
+    // Alibi: a [[link]] to a note that isn't there yet; a link's syntax
+    // while the caret is away (no width, no colour); and the "]" kept for a
+    // web link's ↗ (its width, no colour).
+    QTextCharFormat m_missingLinkFormat;
+    QTextCharFormat m_hiddenMarkerFormat;
+    QTextCharFormat m_clearFormat;
+    QTextCursor m_caret;
+    std::function<bool(const QString &)> m_linkExists;
+    static bool isLink(const InlineMarkup &item);
+    static bool showsSyntax(const InlineMarkup &item, int caretInBlock);
+    // Where in a block's text the marks of its hidden links go.
+    static QList<LinkMark> marksIn(const QString &text, int caretInBlock);
     QString m_searchQuery;
     SearchPattern m_searchPattern;
     int m_currentMatchStart = -1;

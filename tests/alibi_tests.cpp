@@ -1970,8 +1970,108 @@ private slots:
             QVERIFY(code.fontWeight() != QFont::Bold);
             QVERIFY(!code.fontUnderline());
         }
-        for (const auto &marker : markup.constFirst().markers)
-            QCOMPARE(formatAt(marker.start).foreground().color().name(), QStringLiteral("#646464"));
+        // A link's syntax hides while the caret is away (its "]" kept clear
+        // for a web link's ↗); other markers show.
+        const auto &markers = markup.constFirst().markers;
+        if (kind == int(MarkdownHighlighter::InlineKind::Link)) {
+            QCOMPARE(formatAt(markers[0].start).fontPointSize(), 1.0);
+            QCOMPARE(formatAt(markers[1].start).foreground().color().alpha(), 0);
+            QCOMPARE(formatAt(markers[1].start + 1).fontPointSize(), 1.0);
+        } else {
+            for (const auto &marker : markers)
+                QCOMPARE(formatAt(marker.start).foreground().color().name(), QStringLiteral("#646464"));
+        }
+    }
+
+    // Alibi: a link shows only its text while the caret is away from it, as
+    // Obsidian's Live Preview does: no [[ ]], no target before a "|", no
+    // brackets or address of a Markdown link. At the link, all of it shows.
+    void hidesLinkSyntaxAwayFromTheCaret() {
+        const QString text = QStringLiteral("see [[Plans|our plans]], [web](https://x.org), [[Gone]] and [note](Plans.md)");
+        QTextDocument document;
+        document.setPlainText(text);
+        MarkdownHighlighter highlighter(&document);
+        highlighter.setTheme(true, "#101010", "#eeeeee", "#5584aa", "#23372b");
+        highlighter.setLinkResolver([](const QString &target) { return target == QStringLiteral("Plans"); });
+        const auto formatAt = [&document](int position) {
+            for (const auto &range : document.firstBlock().layout()->formats()) {
+                if (position >= range.start && position < range.start + range.length)
+                    return range.format;
+            }
+            return QTextCharFormat();
+        };
+        const auto hidden = [&](int from, int length) {
+            for (int i = from; i < from + length; ++i) {
+                if (formatAt(i).fontPointSize() != 1.0)
+                    return false;
+            }
+            return true;
+        };
+        const int wiki = int(text.indexOf("[[Plans"));
+        const int alias = int(text.indexOf("our plans"));
+        const int web = int(text.indexOf("[web]"));
+        const int closing = web + 4;
+        const int gone = int(text.indexOf("Gone"));
+        const int note = int(text.indexOf("[note]"));
+
+        highlighter.setCaret(0);
+        highlighter.rehighlight();
+        // [[ and the target before "|" go; the alias reads as the link.
+        QVERIFY(hidden(wiki, 8));
+        QVERIFY(formatAt(alias).fontUnderline());
+        QCOMPARE(formatAt(alias).foreground().color().name(), QStringLiteral("#5584aa"));
+        QVERIFY(hidden(alias + 9, 2));
+        // A web link keeps its "]" as wide as ever, drawn clear, for the ↗;
+        // the rest of its syntax goes.
+        QVERIFY(hidden(web, 1));
+        QCOMPARE(formatAt(closing).foreground().color().alpha(), 0);
+        QVERIFY(formatAt(closing).fontPointSize() != 1.0);
+        QVERIFY(hidden(closing + 1, int(QStringLiteral("(https://x.org)").length())));
+        const auto marks = highlighter.linkMarks();
+        QCOMPARE(marks.size(), 1);
+        QCOMPARE(marks.first().position, closing);
+        QCOMPARE(marks.first().glyph, QStringLiteral("\u2197"));
+        // A link to a note keeps no room: no ↗.
+        QVERIFY(hidden(note + 5, int(QStringLiteral("](Plans.md)").length())));
+        // A note that isn't there is drawn fainter than one that is.
+        QVERIFY(formatAt(gone).foreground().color() != formatAt(alias).foreground().color());
+        QVERIFY(formatAt(gone).fontUnderline());
+
+        // The caret at a link shows its syntax, in the marker colour; the
+        // other links stay as they were.
+        highlighter.setCaret(alias + 2);
+        QCOMPARE(formatAt(wiki).foreground().color().name(), QStringLiteral("#646464"));
+        QCOMPARE(formatAt(wiki + 2).foreground().color().name(), QStringLiteral("#646464"));
+        QVERIFY(!formatAt(wiki + 2).fontUnderline());
+        QVERIFY(hidden(web, 1));
+        // Against the link's edge counts as at it.
+        highlighter.setCaret(closing + int(QStringLiteral("(https://x.org)").length()) + 1);
+        QVERIFY(hidden(wiki, 2));
+        QCOMPARE(formatAt(closing).foreground().color().name(), QStringLiteral("#646464"));
+        QVERIFY(highlighter.linkMarks().isEmpty());
+
+        // A link to a heading: a › for its "#"; to a heading of this note,
+        // just the heading.
+        QTextDocument headings;
+        headings.setPlainText(QStringLiteral("[[Plans#Budget]] and [[#Later]]"));
+        MarkdownHighlighter second(&headings);
+        second.setTheme(true, "#101010", "#eeeeee", "#5584aa", "#23372b");
+        second.setCaret(18); // in " and ", at neither link
+        second.rehighlight();
+        const auto headingMarks = second.linkMarks();
+        QCOMPARE(headingMarks.size(), 1);
+        QCOMPARE(headingMarks.first().position, 7);
+        QCOMPARE(headingMarks.first().glyph, QStringLiteral("\u203a"));
+        const auto at = [&headings](int position) {
+            for (const auto &range : headings.firstBlock().layout()->formats()) {
+                if (position >= range.start && position < range.start + range.length)
+                    return range.format;
+            }
+            return QTextCharFormat();
+        };
+        QCOMPARE(at(7).foreground().color().alpha(), 0);
+        QVERIFY(at(7).fontPointSize() != 1.0);
+        QCOMPARE(at(int(headings.toPlainText().indexOf("#Later"))).fontPointSize(), 1.0);
     }
 
     void leavesFencedCodeLiteral() {
@@ -2245,8 +2345,11 @@ private slots:
     void showsMarkersInsideNestedMarkup() {
         const QString linked = QStringLiteral("[**a**](u)");
         const auto linkFormats = highlightedFormats(linked);
-        for (int i : {0, 1, 2, 4, 5, 6})
+        for (int i : {1, 2, 4, 5})
             QCOMPARE(linkFormats.at(i).foreground().color().name(), QStringLiteral("#646464"));
+        // The link's own syntax hides, the caret being elsewhere.
+        for (int i : {0, 6, 7, 8, 9})
+            QCOMPARE(linkFormats.at(i).fontPointSize(), 1.0);
         QCOMPARE(linkFormats.at(3).fontWeight(), int(QFont::Bold));
         QVERIFY(linkFormats.at(3).fontUnderline());
 

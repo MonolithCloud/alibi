@@ -100,6 +100,9 @@ int main(int argc, char *argv[]) {
     QObject::connect(&backend, &Backend::aboutToDiscard, &vault, &Vault::backup);
     QObject::connect(&vault, &Vault::failed, &backend, &Backend::setProblemStatus);
     engine.rootContext()->setContextProperty(QStringLiteral("vault"), &vault);
+    // Links to notes that aren't there yet are drawn fainter.
+    backend.setLinkResolver([&vault](const QString &target) { return vault.hasLinkTarget(target); });
+    QObject::connect(&vault, &Vault::linkTargetsChanged, &backend, &Backend::refreshLinks);
     // The open tabs, as they were at the last quit. The window loads the one
     // in front once it is up, unless a recovered draft is already there.
     TabList tabs(&app);

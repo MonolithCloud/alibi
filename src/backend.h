@@ -1,5 +1,7 @@
 #pragma once
 
+#include <functional>
+
 #include <QObject>
 #include <QPointer>
 #include <QByteArray>
@@ -121,6 +123,15 @@ public:
     Q_INVOKABLE bool editorTextChanged();
     Q_INVOKABLE QString linkUrlAt(int position) const;
     Q_INVOKABLE QString wikiLinkAt(int position) const;
+    // Alibi: the caret, so a link's syntax shows while it is at that link.
+    Q_INVOKABLE void setCaretPosition(int position);
+    // Alibi: the ↗ and › the window draws on hidden links, as maps of
+    // position and glyph (see MarkdownHighlighter::linkMarks).
+    Q_INVOKABLE QVariantList linkMarks() const;
+    // Alibi: whether the note a [[link]] names exists, for drawing one to a
+    // missing note fainter; and drawing the links again when notes change.
+    void setLinkResolver(std::function<bool(const QString &)> exists);
+    void refreshLinks();
     Q_INVOKABLE QVariantMap emphasisSpanAt(int position, const QString &marker) const;
     Q_INVOKABLE int cursorPositionStep(int position, int direction) const;
     Q_INVOKABLE void setSearchHighlight(const QString &query, int currentMatchStart);
@@ -218,6 +229,8 @@ private:
     QPointer<QTextDocument> m_document;
     QPointer<QWindow> m_parentWindow;
     QPointer<MarkdownHighlighter> m_highlighter;
+    int m_caretPosition = 0;
+    std::function<bool(const QString &)> m_linkExists;
     QString m_lastDocumentText;
     QByteArray m_lastKnownFileContents;
     QString m_lastKnownFileText;

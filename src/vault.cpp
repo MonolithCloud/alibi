@@ -89,6 +89,7 @@ void Vault::rescan() {
         scanFolder(m_path, 0, entries, folders);
     }
     watch(folders);
+    updateLinkKeys();
 
     if (entries == m_entries)
         return;
@@ -621,6 +622,41 @@ QVariantList Vault::linkTargets() const {
             {QStringLiteral("folder"), target.folder},
             {QStringLiteral("insert"), names.value(target.name.toLower()) > 1 ? target.key : target.name}});
     return list;
+}
+
+void Vault::updateLinkKeys() {
+    QStringList keys, withExtension;
+    if (!m_path.isEmpty() && m_problem.isEmpty()) {
+        QDirIterator it(m_path, QDir::Files, QDirIterator::Subdirectories);
+        while (it.hasNext()) {
+            const QString path = it.next();
+            const QString relative = path.mid(m_path.length() + 1).toLower();
+            if (relative.startsWith(QLatin1Char('.')) || relative.contains(QStringLiteral("/."))
+                    || !isNoteName(it.fileName()))
+                continue;
+            withExtension << relative;
+            keys << relative.left(relative.length() - QFileInfo(relative).suffix().length() - 1);
+        }
+    }
+    keys.sort();
+    withExtension.sort();
+    if (keys == m_linkKeys && withExtension == m_linkKeysWithExtension)
+        return;
+    m_linkKeys = keys;
+    m_linkKeysWithExtension = withExtension;
+    emit linkTargetsChanged();
+}
+
+bool Vault::hasLinkTarget(const QString &target) const {
+    const int hash = int(target.indexOf(QLatin1Char('#')));
+    const QString name = linkName(hash < 0 ? target : target.left(hash)).toLower();
+    if (name.isEmpty() || name == QStringLiteral("."))
+        return true;
+    const QStringList &keys = isNoteName(QFileInfo(name).fileName()) ? m_linkKeysWithExtension : m_linkKeys;
+    const QString tail = QLatin1Char('/') + name;
+    return std::any_of(keys.cbegin(), keys.cend(), [&](const QString &key) {
+        return key == name || key.endsWith(tail);
+    });
 }
 
 QVariantList Vault::headingsOf(const QString &path) const {

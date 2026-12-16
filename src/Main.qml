@@ -28,6 +28,8 @@ ApplicationWindow {
     // The theme's shade for panels, which the search bar, font picker and
     // tooltips sit on.
     readonly property color panelColor: backend.themePanelBackground
+    // Alibi: the colour links are drawn in (the highlighter's accent).
+    readonly property color linkColor: backend.themeAccent !== "" ? backend.themeAccent : theme.accent
     // The desktop's text size knob (GNOME's text-scaling-factor, which
     // `omarchy display text size` drives) anchored so its 12px default leaves
     // the app at the sizes it was designed around, times the user's own
@@ -532,6 +534,62 @@ ApplicationWindow {
         return !backend.draft;
     }
 
+    // Alibi: Back and Forward between the places links were followed from
+    // and to, as in a browser: following a link remembers where it was
+    // followed from, Back (Alt+Left, the mouse's back button) returns there,
+    // note, caret and scroll, and Forward goes again.
+    property var backPlaces: []
+    property var forwardPlaces: []
+    property var pendingPlace: null
+
+    function currentPlace() {
+        var path = vaultRef ? vaultRef.pathFor(backend.fileUrl) : "";
+        return path === "" ? null : { path: path, caret: editor.cursorPosition, scroll: editorFlick.contentY };
+    }
+
+    function rememberPlace() {
+        var place = currentPlace();
+        if (!place)
+            return;
+        backPlaces = backPlaces.concat([place]).slice(-100);
+        forwardPlaces = [];
+    }
+
+    function goBack() { stepPlaces(-1); }
+    function goForward() { stepPlaces(1); }
+
+    function stepPlaces(direction) {
+        var from = direction < 0 ? backPlaces.slice() : forwardPlaces.slice();
+        var to = direction < 0 ? forwardPlaces.slice() : backPlaces.slice();
+        // A note deleted since is passed over.
+        while (from.length > 0 && !vaultRef.exists(from[from.length - 1].path))
+            from.pop();
+        if (from.length === 0) {
+            if (direction < 0) backPlaces = from; else forwardPlaces = from;
+            return;
+        }
+        var place = from.pop();
+        var here = currentPlace();
+        if (here)
+            to.push(here);
+        backPlaces = direction < 0 ? from : to;
+        forwardPlaces = direction < 0 ? to : from;
+        pendingPlace = place;
+        pendingHeading = "";
+        openNote(place.path, true);
+        applyPendingPlace();
+    }
+
+    function applyPendingPlace() {
+        var place = pendingPlace;
+        if (!place || vaultRef.pathFor(backend.fileUrl) !== place.path)
+            return;
+        pendingPlace = null;
+        editor.cursorPosition = Math.min(place.caret, editor.length);
+        editorFlick.scrollTo(editorFlick.clampContentY(place.scroll));
+        editor.forceActiveFocus();
+    }
+
     // Alibi: a heading to go to once the note a [[Note#Heading]] link opens
     // has loaded.
     property string pendingHeading: ""
@@ -554,6 +612,7 @@ ApplicationWindow {
         var heading = pendingHeading;
         pendingHeading = "";
         goToHeadingNamed(heading);
+        applyPendingPlace();
     }
 
     // Alibi: Ctrl+click on a [[wiki link]] opens the note it names in a tab
@@ -570,11 +629,14 @@ ApplicationWindow {
         var from = vaultRef.pathFor(backend.fileUrl);
         pendingHeading = "";
         if (name === "" || (from !== "" && vaultRef.resolveLink(name, from) === from)) {
+            if (heading !== "")
+                rememberPlace();
             if (heading !== "" && !goToHeadingNamed(heading))
                 backend.setStatus(qsTr("There's no heading %1 here.").arg(heading));
             return;
         }
         var path = vaultRef.resolveLink(name, from);
+        rememberPlace();
         if (path === "") {
             path = vaultRef.createLinkedNote(name);
             if (path === "")
@@ -616,6 +678,7 @@ ApplicationWindow {
         if (vaultRef.exists(local) && vaultRef.isTextFile(local)) {
             var hash = written.indexOf("#");
             pendingHeading = hash < 0 ? "" : written.slice(hash + 1);
+            rememberPlace();
             openNote(local, true);
             if (vaultRef.pathFor(backend.fileUrl) === local)
                 applyPendingHeading();
@@ -922,6 +985,19 @@ ApplicationWindow {
     Shortcut { sequence: "Ctrl+Alt+4"; enabled: editor.activeFocus; onActivated: win.setHeading(4) }
     Shortcut { sequence: "Ctrl+Alt+5"; enabled: editor.activeFocus; onActivated: win.setHeading(5) }
     Shortcut { sequence: "Ctrl+Alt+6"; enabled: editor.activeFocus; onActivated: win.setHeading(6) }
+
+    // Alibi: back and forward between notes followed by their links.
+    Shortcut { sequence: "Alt+Left"; enabled: win.backPlaces.length > 0; onActivated: win.goBack() }
+    Shortcut { sequence: "Alt+Right"; enabled: win.forwardPlaces.length > 0; onActivated: win.goForward() }
+    TapHandler {
+        acceptedButtons: Qt.BackButton | Qt.ForwardButton
+        onTapped: function(point, button) {
+            if (button === Qt.BackButton)
+                win.goBack();
+            else
+                win.goForward();
+        }
+    }
 
     // Alt+Up and Alt+Down move the line, or the selected lines, up or down.
     Shortcut { sequence: "Alt+Up"; enabled: editor.activeFocus; autoRepeat: true; onActivated: win.moveLines(-1) }
@@ -2212,7 +2288,19 @@ ApplicationWindow {
                     }
                     linkTyped = typed;
                 }
-                onCursorPositionChanged: Qt.callLater(updateLinkTyped)
+                onCursorPositionChanged: {
+                    Qt.callLater(updateLinkTyped);
+                    // Alibi: a link's syntax shows while the caret is at it;
+                    // a press on a link waits to see if it is a click.
+                    if (!linkPressed) {
+                        backend.setCaretPosition(cursorPosition);
+                        webLinkMarksTimer.restart();
+                    }
+                }
+                // Alibi: a press on a link, until it turns out a click (which
+                // follows the link and leaves the caret where it was) or a drag.
+                property bool linkPressed: false
+                property int caretBeforeLinkPress: -1
                 onActiveFocusChanged: Qt.callLater(updateLinkTyped)
 
                 // What the picker offers: notes by name, or after a "#" the
@@ -2284,6 +2372,7 @@ ApplicationWindow {
                 onTextChanged: {
                     hoveredLinkUrl = "";
                     Qt.callLater(updateLinkTyped);
+                    webLinkMarksTimer.restart();
                     if (win.searchUpdating)
                         return;
                     var contentChanged = backend.editorTextChanged();
@@ -2405,6 +2494,23 @@ ApplicationWindow {
                     objectName: "linkFollower"
                     acceptedButtons: Qt.LeftButton
                     acceptedModifiers: Qt.NoModifier
+                    // Pressed on a link: its syntax stays hidden, so the line
+                    // doesn't shift under the pointer before the click lands.
+                    onPressedChanged: {
+                        if (pressed) {
+                            var x = point.position.x, y = point.position.y;
+                            if (editor.wikiLinkUnder(x, y) !== "" || editor.linkUrlUnder(x, y) !== "") {
+                                editor.caretBeforeLinkPress = editor.cursorPosition;
+                                editor.linkPressed = true;
+                            }
+                        } else if (editor.linkPressed) {
+                            Qt.callLater(function() {
+                                editor.linkPressed = false;
+                                backend.setCaretPosition(editor.cursorPosition);
+                                webLinkMarksTimer.restart();
+                            });
+                        }
+                    }
                     onTapped: function(point) {
                         var x = point.position.x, y = point.position.y;
                         var box = editor.todoBoxUnder(x, y);
@@ -2419,10 +2525,55 @@ ApplicationWindow {
                         }
                         var wiki = editor.wikiLinkUnder(x, y);
                         var url = wiki === "" ? editor.linkUrlUnder(x, y) : "";
+                        if (wiki === "" && url === "")
+                            return;
+                        // A click on a link only follows it: the caret stays
+                        // where the writer left it.
+                        if (editor.linkPressed && editor.caretBeforeLinkPress >= 0)
+                            editor.cursorPosition = Math.min(editor.caretBeforeLinkPress, editor.length);
                         if (wiki !== "")
                             win.followWikiLink(wiki);
-                        else if (url !== "")
+                        else
                             win.followLink(url);
+                    }
+                }
+
+                // Alibi: on links whose syntax is hidden, a ↗ after one to the
+                // web (so a link out of Alibi reads apart from one to a note)
+                // and a › between a note and its heading, each on a character
+                // the highlighter keeps clear for it.
+                property var webLinkMarks: []
+                property int layoutRevision: 0
+                function updateWebLinkMarks() {
+                    webLinkMarks = backend.linkMarks();
+                    ++layoutRevision;
+                }
+                Timer {
+                    id: webLinkMarksTimer
+                    interval: 0
+                    onTriggered: editor.updateWebLinkMarks()
+                }
+                onContentHeightChanged: webLinkMarksTimer.restart()
+                onWidthChanged: webLinkMarksTimer.restart()
+                Repeater {
+                    model: editor.webLinkMarks
+                    delegate: Text {
+                        required property var modelData
+                        readonly property rect box: {
+                            editor.layoutRevision;
+                            return editor.positionToRectangle(modelData.position);
+                        }
+                        objectName: "linkMark"
+                        x: box.x
+                        y: box.y
+                        width: Math.max(1, editor.positionToRectangle(modelData.position + 1).x - box.x)
+                        height: box.height
+                        text: modelData.glyph
+                        color: modelData.glyph === "\u2197" ? win.linkColor : Qt.alpha(win.linkColor, 0.7)
+                        font.family: editor.font.family
+                        font.pixelSize: Math.round(editor.font.pixelSize * 0.8)
+                        horizontalAlignment: Text.AlignHCenter
+                        verticalAlignment: Text.AlignVCenter
                     }
                 }
 

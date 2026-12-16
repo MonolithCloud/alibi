@@ -1573,12 +1573,27 @@ private slots:
         QVERIFY(qAbs(editor->property("cursorPosition").toInt() - (ideasLink + 1)) <= 1);
 
         // A click opens the note it names in a tab of its own, at the
-        // heading it names.
+        // heading it names; the caret in the note it was clicked in stays
+        // where it was, not in the link.
+        editor->setProperty("cursorPosition", 1);
+        QTest::qWait(50);
         clickAt(ideasLink + 1, Qt::NoModifier);
         QTRY_COMPARE(tabs.currentPath(), ideas);
         QCOMPARE(tabs.count(), 2);
         const QString ideasText = read(ideas);
         QTRY_COMPARE(editor->property("cursorPosition").toInt(), int(ideasText.indexOf("Later on")));
+
+        // Alt+Left goes back to where the link was followed from, and
+        // Alt+Right on to where it led.
+        QTest::keyClick(window, Qt::Key_Left, Qt::AltModifier);
+        QTRY_COMPARE(tabs.currentPath(), home);
+        QTRY_COMPARE(editor->property("cursorPosition").toInt(), 1);
+        QTest::keyClick(window, Qt::Key_Right, Qt::AltModifier);
+        QTRY_COMPARE(tabs.currentPath(), ideas);
+        QTRY_COMPARE(editor->property("cursorPosition").toInt(), int(ideasText.indexOf("Later on")));
+        // The mouse's back button too.
+        QTest::mouseClick(window, Qt::BackButton, {}, QPoint(window->width() / 2, window->height() / 2));
+        QTRY_COMPARE(tabs.currentPath(), home);
 
         // A note that isn't there yet is made, and opened.
         QMetaObject::invokeMethod(window, "openNote", Q_ARG(QVariant, home), Q_ARG(QVariant, false));

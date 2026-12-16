@@ -114,6 +114,11 @@ public:
     // the name, or the folder and name when another note has the same name),
     // sorted by name.
     Q_INVOKABLE QVariantList linkTargets() const;
+    // Whether a [[wiki link]]'s target ("Note", "Folder/Note#Heading") names
+    // a note in the vault, as resolveLink would find it; quick, from a list
+    // kept with each look at the disk. An empty name (a heading of the same
+    // note) is always there.
+    Q_INVOKABLE bool hasLinkTarget(const QString &target) const;
     // The headings of a note in the vault, as the outline lists them.
     Q_INVOKABLE QVariantList headingsOf(const QString &path) const;
     // Creates the note a link names that none has yet, at the vault's top or
@@ -139,6 +144,8 @@ signals:
     void pathChanged();
     void problemChanged();
     void revisionChanged();
+    // Notes came or went, so links to them may now find them or not.
+    void linkTargetsChanged();
     void failed(const QString &message);
 
 private:
@@ -148,11 +155,16 @@ private:
     void scanFolder(const QString &folder, int depth, QList<Entry> &into, QStringList &folders) const;
     void watch(const QStringList &folders);
     void setProblem(const QString &problem);
+    void updateLinkKeys();
 
     SyncProvider *m_sync;
     QString m_path;
     QString m_problem;
     QList<Entry> m_entries;
+    // Every note's path in the vault, lower case, with and without its
+    // extension, for hasLinkTarget.
+    QStringList m_linkKeys;
+    QStringList m_linkKeysWithExtension;
     int m_revision = 0;
     QSet<QString> m_expanded;
     QFileSystemWatcher m_watcher;
