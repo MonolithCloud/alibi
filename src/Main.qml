@@ -1988,18 +1988,14 @@ ApplicationWindow {
                             replaceSelectionWith("\n" + todoNext);
                         return;
                     }
-                    var match = line.match(/^(\s*)([-+*]|\d+[.)]|>+)\s+(.*)$/);
-                    if (match) {
+                    var listNext = AlibiEditing.listContinuation(line);
+                    if (listNext !== null) {
                         // Alibi: an empty item ends the list where it stands,
                         // the caret staying on its line.
-                        if (match[3].length === 0) {
+                        if (listNext === "")
                             EditorMutations.replaceRange(editor, lineStart, end, "");
-                        } else {
-                            var marker = match[2];
-                            if (/^\d/.test(marker))
-                                marker = (parseInt(marker) + 1) + marker.slice(-1);
-                            replaceSelectionWith("\n" + match[1] + marker + " ");
-                        }
+                        else
+                            replaceSelectionWith("\n" + listNext);
                         return;
                     }
                     // Alibi: one break, as other editors write it; a blank

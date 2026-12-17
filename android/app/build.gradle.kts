@@ -31,4 +31,6 @@ dependencies {
     implementation("androidx.compose.material3:material3")
     implementation("androidx.compose.ui:ui")
     testImplementation("junit:junit:4.13.2")
+    // A real org.json for the shared test cases (Android's own is a stub in unit tests).
+    testImplementation("org.json:json:20250107")
 }

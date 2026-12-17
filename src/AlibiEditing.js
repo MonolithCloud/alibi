@@ -23,6 +23,22 @@ function todoContinuation(line) {
     return match[1] + marker + match[3] + "[ ] ";
 }
 
+// What Enter starts on the next line after a list item or quote: the same
+// marker (the next number for a numbered one), "" when the item was empty and
+// Enter should end the list, null when the line is neither. Todos first, with
+// todoContinuation.
+function listContinuation(line) {
+    var match = line.match(/^(\s*)([-+*]|\d+[.)]|>+)\s+(.*)$/);
+    if (!match)
+        return null;
+    if (match[3].length === 0)
+        return "";
+    var marker = match[2];
+    if (/^\d/.test(marker))
+        marker = (parseInt(marker) + 1) + marker.slice(-1);
+    return match[1] + marker + " ";
+}
+
 // Ctrl+Enter: a todo is ticked or unticked, a list item gets a box, and any
 // other line becomes a todo.
 function toggleTodo(line) {

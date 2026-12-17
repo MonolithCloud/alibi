@@ -43,10 +43,11 @@ esac
 
 podman image exists "$IMAGE" || build_image
 # The host's network, so adb can reach the phone over wireless debugging;
-# the caller's own user, so what it writes here is theirs.
+# the caller's own user, so what it writes here is theirs. The whole repo is
+# there, so tests reach the cases both apps share (tests/vectors).
 TTY=""
 [ -t 0 ] && TTY="-t"
 exec podman run --rm -i $TTY --network host --userns=keep-id \
-    -v "$ANDROID_DIR:/work" -v "$VOLUME:/home/builder:U" \
+    -v "$ANDROID_DIR/..:/work" -v "$VOLUME:/home/builder:U" \
     -e HOME=/home/builder -e GRADLE_USER_HOME=/home/builder/.gradle \
-    -w /work "$IMAGE" "$@"
+    -w /work/android "$IMAGE" "$@"

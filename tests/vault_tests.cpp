@@ -18,6 +18,10 @@
 #include <QStandardPaths>
 #include <QTemporaryDir>
 #include <QtTest>
+#include <QJSEngine>
+#include <QJsonArray>
+#include <QJsonDocument>
+#include <QJsonObject>
 #include <QMimeData>
 #include <QStyleHints>
 
@@ -145,6 +149,42 @@ class VaultTest : public QObject {
     Q_OBJECT
 
 private slots:
+    // The writing helpers answer the cases the Android port is held to
+    // (tests/vectors/editing.json; android/.../EditingTest.kt), so a change
+    // to either shows up in both. New cases: tests/vectors/fill-expected.mjs.
+    void editingVectors() {
+        QFile source(QFINDTESTDATA("../src/AlibiEditing.js"));
+        QFile vectors(QFINDTESTDATA("vectors/editing.json"));
+        QVERIFY(source.open(QIODevice::ReadOnly));
+        QVERIFY(vectors.open(QIODevice::ReadOnly));
+        QJSEngine engine;
+        const QString code = QString::fromUtf8(source.readAll()).remove(QStringLiteral(".pragma library"));
+        const QJSValue loaded = engine.evaluate(code);
+        QVERIFY2(!loaded.isError(), qPrintable(loaded.toString()));
+        const QJSValue json = engine.globalObject().property(QStringLiteral("JSON"));
+        const QJsonArray cases = QJsonDocument::fromJson(vectors.readAll()).array();
+        QVERIFY(cases.size() > 50);
+        for (const QJsonValue &value : cases) {
+            const QJsonObject c = value.toObject();
+            const QString fn = c.value(QStringLiteral("fn")).toString();
+            QJSValueList args;
+            for (const QJsonValue &arg : c.value(QStringLiteral("args")).toArray())
+                args << engine.toScriptValue(arg.toVariant());
+            const QJSValue result = engine.globalObject().property(fn).call(args);
+            QVERIFY2(!result.isError(), qPrintable(fn + QStringLiteral(": ") + result.toString()));
+            // Both sides as compact JSON with sorted keys, through QJsonDocument.
+            const QJsonValue actual = QJsonValue::fromVariant(
+                QJsonDocument::fromJson(json.property(QStringLiteral("stringify")).call({result}).toString()
+                    .prepend(QLatin1Char('[')).append(QLatin1Char(']')).toUtf8()).array().first().toVariant());
+            const QJsonValue expected = c.value(QStringLiteral("out"));
+            QVERIFY2(actual == expected,
+                     qPrintable(QStringLiteral("%1%2: expected %3, got %4").arg(fn,
+                         QString::fromUtf8(QJsonDocument(c.value(QStringLiteral("args")).toArray()).toJson(QJsonDocument::Compact)),
+                         QString::fromUtf8(QJsonDocument(QJsonArray{expected}).toJson(QJsonDocument::Compact)),
+                         QString::fromUtf8(QJsonDocument(QJsonArray{actual}).toJson(QJsonDocument::Compact)))));
+        }
+    }
+
     void initTestCase() {
         // Settings and recovery drafts go to a throwaway home, never the user's.
         QVERIFY(m_home.isValid());
