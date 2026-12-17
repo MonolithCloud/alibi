@@ -1,0 +1,21 @@
+#!/bin/sh
+# Runs the on-device tests (app/src/androidTest) on the connected phone and
+# pulls their screenshots into app/build/device-shots. They work in a
+# throwaway vault in Alibi's own storage, never in the notes.
+#   bin/device-test [adb-serial] [Test class or Class#method]
+set -e
+cd "$(dirname -- "$0")/.."
+SERIAL="${1:-}"
+FILTER="${2:-}"
+exec bin/toolchain sh -c '
+    set -e
+    [ -n "$0" ] && adb connect "$0" >/dev/null && S="-s $0" || S=""
+    ./gradlew -q assembleDebug assembleDebugAndroidTest
+    adb $S install -r app/build/outputs/apk/debug/app-debug.apk >/dev/null
+    adb $S install -r app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk >/dev/null
+    ARGS=""
+    [ -n "$1" ] && ARGS="-e class io.github.monolithcloud.alibi.$1"
+    adb $S shell am instrument -w $ARGS io.github.monolithcloud.alibi.test/androidx.test.runner.AndroidJUnitRunner | tee app/build/device-test.log | tail -25
+    rm -rf app/build/device-shots
+    adb $S pull /sdcard/Android/data/io.github.monolithcloud.alibi/files/device-shots app/build/ >/dev/null 2>&1 || true
+' "$SERIAL" "$FILTER"

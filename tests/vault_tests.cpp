@@ -19,6 +19,7 @@
 #include <QTemporaryDir>
 #include <QtTest>
 #include <QJSEngine>
+#include "markdownhighlighter.h"
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
@@ -152,6 +153,49 @@ private slots:
     // The writing helpers answer the cases the Android port is held to
     // (tests/vectors/editing.json; android/.../EditingTest.kt), so a change
     // to either shows up in both. New cases: tests/vectors/fill-expected.mjs.
+    // The inline Markdown parser answers the cases the Android port is held to
+    // (tests/vectors/markup.json; android/.../MarkupTest.kt). With
+    // ALIBI_FILL_VECTORS=1 it writes its answers in instead: read the diff.
+    void markupVectors() {
+        QFile vectors(QFINDTESTDATA("vectors/markup.json"));
+        QVERIFY(vectors.open(QIODevice::ReadOnly));
+        QJsonArray cases = QJsonDocument::fromJson(vectors.readAll()).array();
+        vectors.close();
+        QVERIFY(cases.size() > 20);
+        const auto span = [](const MarkdownHighlighter::Span &s) { return QJsonArray{s.start, s.length}; };
+        static const char *kinds[] = {"Bold", "Italic", "Strikethrough", "Link", "WikiLink"};
+        const bool fill = qEnvironmentVariableIntValue("ALIBI_FILL_VECTORS") == 1;
+        for (int i = 0; i < cases.size(); ++i) {
+            QJsonObject c = cases.at(i).toObject();
+            const QString text = c.value(QStringLiteral("text")).toString();
+            QJsonArray code, items;
+            for (const auto &s : MarkdownHighlighter::codeSpans(text))
+                code.append(span(s));
+            for (const auto &item : MarkdownHighlighter::inlineMarkup(text))
+                items.append(QJsonObject{{QStringLiteral("kind"), QLatin1String(kinds[int(item.kind)])},
+                                         {QStringLiteral("content"), span(item.content)},
+                                         {QStringLiteral("markers"), QJsonArray{span(item.markers[0]), span(item.markers[1])}},
+                                         {QStringLiteral("destination"), span(item.destination)}});
+            const QJsonObject out{{QStringLiteral("code"), code}, {QStringLiteral("items"), items}};
+            if (fill) {
+                c.insert(QStringLiteral("out"), out);
+                cases.replace(i, c);
+            } else {
+                QVERIFY2(c.value(QStringLiteral("out")).toObject() == out,
+                         qPrintable(text + QStringLiteral(": got ")
+                                    + QString::fromUtf8(QJsonDocument(out).toJson(QJsonDocument::Compact))));
+            }
+        }
+        if (fill) {
+            QVERIFY(vectors.open(QIODevice::WriteOnly | QIODevice::Truncate));
+            QByteArray json = "[\n";
+            for (int i = 0; i < cases.size(); ++i)
+                json += "  " + QJsonDocument(cases.at(i).toObject()).toJson(QJsonDocument::Compact)
+                    + (i + 1 < cases.size() ? ",\n" : "\n");
+            vectors.write(json + "]\n");
+        }
+    }
+
     void editingVectors() {
         QFile source(QFINDTESTDATA("../src/AlibiEditing.js"));
         QFile vectors(QFINDTESTDATA("vectors/editing.json"));

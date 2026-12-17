@@ -10,18 +10,32 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.input.TextFieldValue
+import android.content.Intent
+import android.net.Uri
+import android.os.SystemClock
+import io.github.monolithcloud.alibi.editing.Editing
+import io.github.monolithcloud.alibi.editing.Markup
+import io.github.monolithcloud.alibi.editing.Outline
+import io.github.monolithcloud.alibi.editing.Typing
 import io.github.monolithcloud.alibi.vault.NoteFile
 import io.github.monolithcloud.alibi.vault.Vault
 import java.io.File
 import java.io.IOException
 
-/** Everything the screens show, and what they can do with it. Lives as long as the activity. */
-class AlibiState(context: Context) {
-    private val prefs = context.getSharedPreferences("alibi", Context.MODE_PRIVATE)
+/**
+ * Everything the screens show, and what they can do with it. Lives as long as
+ * the activity. Tests give it their own settings and vault.
+ */
+class AlibiState(
+    private val context: Context,
+    settings: String = "alibi",
+    vaultFolder: File? = null,
+) {
+    private val prefs = context.getSharedPreferences(settings, Context.MODE_PRIVATE)
     private val main = Handler(Looper.getMainLooper())
 
     // Syncthing-Fork's folder for alibi-texts on the phone.
-    val vault = Vault(File(prefs.getString("vault", null)
+    val vault = Vault(vaultFolder ?: File(prefs.getString("vault", null)
         ?: File(Environment.getExternalStorageDirectory(), "Alibi-texts").path))
 
     var hasAccess by mutableStateOf(Environment.isExternalStorageManager())
@@ -53,9 +67,17 @@ class AlibiState(context: Context) {
         editor?.save()
     }
 
+    /** What links can name, refreshed with the tree: for the [[ picker and fainter missing links. */
+    var linkTargets by mutableStateOf(emptyList<Vault.LinkTarget>())
+        private set
+    var linkKeys by mutableStateOf(Vault.LinkKeys(emptyList(), emptyList()))
+        private set
+
     fun rescan() {
         if (!hasAccess) return
         rows = if (vault.root.isDirectory) vault.entries(expanded) else emptyList()
+        linkTargets = vault.linkTargets()
+        linkKeys = vault.linkKeys()
         watch()
     }
 
@@ -116,16 +138,76 @@ class AlibiState(context: Context) {
         rescan()
     }
 
-    fun open(file: File, fresh: Boolean = false) {
-        editor?.let { close() }
+    /** Notes left by following a link, with the caret there, for Back. */
+    private val history = ArrayDeque<Pair<File, Int>>()
+    val canGoBack get() = history.isNotEmpty()
+
+    fun open(file: File, fresh: Boolean = false, caret: Int? = null, heading: String? = null, remember: Boolean = false) {
+        editor?.let {
+            if (remember) history.addLast(it.note.file to it.text.selection.start) else history.clear()
+            close(keepHistory = true)
+        }
         attempt {
-            editor = Editor(NoteFile(file), fresh)
+            val opened = Editor(NoteFile(file), fresh)
+            editor = opened
+            caret?.let { opened.placeCaret(it) }
+            heading?.takeIf { it.isNotBlank() }?.let {
+                if (!opened.goToHeading(it)) message = "There's no heading $it there."
+            }
             prefs.edit().putString("open", file.path).apply()
         }
     }
 
+    /** Back over followed links; false when there is none to go back to. */
+    fun back(): Boolean {
+        val (file, caret) = history.removeLastOrNull() ?: return false
+        val left = history.toList()
+        if (!file.exists()) return back()
+        open(file, caret = caret)
+        history.addAll(left)
+        return true
+    }
+
+    /** Opens what a link names: a web address in the browser, a note here (made if it isn't there yet). */
+    fun followLink(destination: String, wiki: Boolean) {
+        val current = editor ?: return
+        if (!wiki && Markup.isWebAddress(destination)) {
+            val url = if (destination.startsWith("www.", ignoreCase = true)) "https://$destination" else destination.trim()
+            try {
+                context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+            } catch (e: Exception) { message = "No app opens $url." }
+            return
+        }
+        val written = if (wiki) destination else Uri.decode(destination)
+        val name = written.substringBefore('#').trim()
+        val heading = if ('#' in written) written.substringAfter('#').trimStart('#').trim() else ""
+        val from = current.note.file
+        if (!wiki && name.isNotEmpty()) {
+            // A Markdown link names a file, from the linking note's folder.
+            val local = File(if (name.startsWith("/")) vault.root else from.parentFile, name).normalize()
+            if (local.isFile && Vault.isNoteName(local.name)) {
+                open(local, heading = heading, remember = true)
+                return
+            }
+        }
+        val target = if (name.isEmpty()) from else vault.resolveLink(name, from)
+        if (target == from) {
+            if (heading.isNotEmpty() && !current.goToHeading(heading)) message = "There's no heading $heading here."
+            return
+        }
+        if (target != null) { open(target, heading = heading, remember = true); return }
+        if (!wiki) { message = "$destination isn't there."; return }
+        attempt {
+            val made = vault.createLinkedNote(name)
+            message = "Made the note $name."
+            rescan()
+            open(made, remember = true)
+        }
+    }
+
     /** Saves and leaves the note; a new note nobody wrote in is dropped again. */
-    fun close(save: Boolean = true) {
+    fun close(save: Boolean = true, keepHistory: Boolean = false) {
+        if (!keepHistory) history.clear()
         val current = editor ?: return
         if (save) current.save()
         if (current.fresh && current.text.text.isEmpty() && current.note.file.length() == 0L)
@@ -147,7 +229,89 @@ class AlibiState(context: Context) {
 
         val modified get() = text.text != note.known
 
-        fun edit(value: TextFieldValue) { text = value }
+        /** When the page was last tapped: a tap on a todo's box ticks it, on a link follows it. */
+        var tappedAt = 0L
+
+        fun edit(value: TextFieldValue) {
+            val old = text
+            if (value.text == old.text) {
+                val tap = SystemClock.uptimeMillis() - tappedAt < 700
+                if (tap && value.selection.collapsed && old.composition == null) {
+                    tappedAt = 0
+                    if (tapped(old, value.selection.start)) return
+                }
+                text = value
+                return
+            }
+            val typed = Typing.apply(
+                Typing.State(old.text, old.selection.min, old.selection.max),
+                Typing.State(value.text, value.selection.min, value.selection.max),
+            )
+            text = if (typed == null) value else TextFieldValue(typed.text, TextRange(typed.start, typed.end))
+        }
+
+        private val todoBox = Regex("""^(\s*(?:[-+*]|\d+[.)])\s+)\[([ xX])\](?=\s|$)""")
+
+        /** A tap at [at]: true when it ticked a todo or followed a link, so the caret stays put. */
+        private fun tapped(old: TextFieldValue, at: Int): Boolean {
+            val source = old.text
+            val lineStart = source.lastIndexOf('\n', at - 1) + 1
+            val lineEnd = source.indexOf('\n', at).let { if (it < 0) source.length else it }
+            val line = source.substring(lineStart, lineEnd)
+            if (Typing.insideFence(source, lineStart)) return false
+            todoBox.find(line)?.let { m ->
+                val box = lineStart + m.groupValues[1].length
+                if (at in box..box + 3) { tick(old, lineStart); return true }
+            }
+            val oldCaret = if (old.selection.start in lineStart..lineEnd) old.selection.start - lineStart else -1
+            val column = at - lineStart
+            for (item in Markup.inlineMarkup(line)) {
+                if (item.kind != Markup.Kind.Link && item.kind != Markup.Kind.WikiLink) continue
+                // A link being edited takes the caret like any text.
+                if (item.isLink && item.showsSyntax(oldCaret)) continue
+                if (column < item.content.start || column > item.content.end) continue
+                followLink(line.substring(item.destination.start, item.destination.end), item.kind == Markup.Kind.WikiLink)
+                return true
+            }
+            return false
+        }
+
+        /** Ticks or unticks the todo on the line at [lineStart], and lets its list settle. */
+        private fun tick(old: TextFieldValue, lineStart: Int) {
+            val lines = old.text.split('\n')
+            val index = old.text.substring(0, lineStart).count { it == '\n' }
+            val toggled = lines.toMutableList().also { it[index] = Editing.toggleTodo(it[index]) }
+            val settled = Editing.settleTodos(toggled, listOf(index))
+            // The caret keeps its place in its line, wherever the line went.
+            val caret = old.selection.start
+            val caretLine = old.text.substring(0, caret).count { it == '\n' }
+            val column = caret - (old.text.lastIndexOf('\n', caret - 1) + 1)
+            val newLine = settled.newIndex[caretLine]
+            val joined = settled.lines.joinToString("\n")
+            val newLineStart = settled.lines.take(newLine).sumOf { it.length + 1 }
+            text = TextFieldValue(joined, TextRange((newLineStart + column).coerceAtMost(newLineStart + settled.lines[newLine].length)))
+        }
+
+        fun placeCaret(at: Int) { text = text.copy(selection = TextRange(at.coerceIn(0, text.text.length))) }
+
+        fun headings() = Outline.headings(text.text)
+
+        fun goToHeading(title: String): Boolean {
+            val heading = headings().firstOrNull { it.title.equals(title.trim(), ignoreCase = true) } ?: return false
+            placeCaret(heading.textStart)
+            return true
+        }
+
+        /** Puts a name chosen in the [[ picker in the link being typed, closes it, caret after. */
+        fun chooseLink(insert: String, forHeading: Boolean) {
+            val caret = text.selection.start
+            val typed = Editing.wikiLinkTyped(text.text, caret) ?: return
+            val from = if (forHeading) typed.start + typed.name.length + 1 else typed.start
+            val closed = text.text.startsWith("]]", caret)
+            val end = if (closed) caret + 2 else caret
+            val replacement = "$insert]]"
+            text = TextFieldValue(text.text.replaceRange(from, end, replacement), TextRange(from + replacement.length))
+        }
 
         fun save() {
             if (problem != null || !modified) return

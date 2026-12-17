@@ -138,3 +138,46 @@ class NoteFileTest {
         assertEquals(NoteFile.Disk.Removed, note.save("mine"))
     }
 }
+
+class VaultLinkTest {
+    @get:Rule val temp = TemporaryFolder()
+
+    private fun write(path: String) = File(temp.root, path).apply { parentFile?.mkdirs(); writeText("") }
+
+    @Test fun linksFindNotesAsTheDesktopDoes() {
+        val top = write("Note.md")
+        val inFolder = write("Folder/Note.md")
+        val other = write("Folder/Other.txt")
+        val v = Vault(temp.root)
+        // Beside the linking note first, then fewest folders down.
+        assertEquals(top, v.resolveLink("Note", write("Here.md")))
+        assertEquals(inFolder, v.resolveLink("Note", other))
+        assertEquals(inFolder, v.resolveLink("folder/note", null))
+        assertEquals(other, v.resolveLink("Other.txt", null))
+        assertNull(v.resolveLink("Missing", null))
+        assertNull(v.resolveLink("", null))
+    }
+
+    @Test fun targetsNameTheFolderOnlyWhenNamesRepeat() {
+        write("Note.md"); write("Folder/Note.md"); write("Folder/Unique.md"); write(".alibi/trash/x/Note.md")
+        val targets = Vault(temp.root).linkTargets()
+        assertEquals(listOf("Note", "Folder/Note", "Unique"), targets.map { it.insert })
+    }
+
+    @Test fun missingLinks() {
+        write("Folder/Note.md")
+        val v = Vault(temp.root)
+        val keys = v.linkKeys()
+        assertTrue(v.hasLinkTarget("Note", keys))
+        assertTrue(v.hasLinkTarget("note#Heading", keys))
+        assertTrue(v.hasLinkTarget("Folder/Note.md", keys))
+        assertFalse(v.hasLinkTarget("Other", keys))
+        assertTrue(v.hasLinkTarget("#Here", keys))
+    }
+
+    @Test fun linkedNotesAreMade() {
+        val v = Vault(temp.root)
+        assertEquals("Ideas/New.md", v.relativePath(v.createLinkedNote("Ideas/New")))
+        assertEquals("New", Vault.linkName("/Ideas/../New/"))
+    }
+}

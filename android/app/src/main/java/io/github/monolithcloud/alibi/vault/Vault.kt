@@ -141,10 +141,98 @@ class Vault(val root: File) {
 
     private fun internal(kind: String) = File(File(root, ".alibi"), kind)
 
+    /** Every note in the vault with its vault-relative path, tools' hidden folders left out. */
+    fun notes(): Sequence<Pair<File, String>> = root.walkTopDown()
+        .onEnter { it == root || !it.name.startsWith(".") }
+        .filter { it.isFile && isNoteName(it.name) }
+        .map { it to relativePath(it) }
+
+    /** A note a link can name: by its name, or by its folders and name when two share a name. */
+    data class LinkTarget(val name: String, val folder: String, val insert: String)
+
+    fun linkTargets(): List<LinkTarget> {
+        val all = notes().map { (_, relative) ->
+            val name = relative.substringAfterLast('/').substringBeforeLast('.')
+            val folder = relative.substringBeforeLast('/', "")
+            Triple(name, folder, relative.substringBeforeLast('.'))
+        }.toList()
+        val counts = all.groupingBy { it.first.lowercase() }.eachCount()
+        val collator = Collator.getInstance(Locale.getDefault()).apply { strength = Collator.SECONDARY }
+        return all.sortedWith { a, b ->
+            compareNatural(collator, a.first, b.first).takeIf { it != 0 } ?: compareNatural(collator, a.second, b.second)
+        }.map { (name, folder, key) -> LinkTarget(name, folder, if ((counts[name.lowercase()] ?: 0) > 1) key else name) }
+    }
+
+    /** Lower-cased link keys of every note, without and with extension, for [hasLinkTarget]. */
+    class LinkKeys(val plain: List<String>, val withExtension: List<String>)
+
+    fun linkKeys(): LinkKeys {
+        val relatives = notes().map { it.second.lowercase() }.toList()
+        return LinkKeys(relatives.map { it.substringBeforeLast('.') }, relatives)
+    }
+
+    /** Whether a link names a note in the vault, as [resolveLink] would find it. */
+    fun hasLinkTarget(target: String, keys: LinkKeys): Boolean {
+        val name = linkName(target.substringBefore('#')).lowercase()
+        if (name.isEmpty() || name == ".") return true
+        val list = if (isNoteName(name.substringAfterLast('/'))) keys.withExtension else keys.plain
+        return list.any { it == name || it.endsWith("/$name") }
+    }
+
+    /**
+     * The note a link names: by name or by its last folders and name, case
+     * aside. Beside the linking note first, then fewest folders down; an exact
+     * case and a .md file win a tie.
+     */
+    fun resolveLink(target: String, from: File?): File? {
+        val name = linkName(target)
+        if (name.isEmpty() || name == ".") return null
+        val hasExtension = isNoteName(name.substringAfterLast('/'))
+        val fromFolder = from?.absoluteFile?.parentFile
+        var best: File? = null
+        var bestRank = 0
+        for ((file, relative) in notes()) {
+            val key = if (hasExtension) relative else relative.substringBeforeLast('.')
+            if (!key.equals(name, ignoreCase = true) && !key.lowercase().endsWith("/" + name.lowercase())) continue
+            val rank = (if (file.absoluteFile.parentFile == fromFolder) 0 else 1000) +
+                relative.count { it == '/' } * 10 +
+                (if (key.endsWith(name)) 0 else 2) +
+                (if (file.extension.equals("md", ignoreCase = true)) 0 else 1)
+            if (best == null || rank < bestRank || (rank == bestRank && file.path < best.path)) {
+                best = file
+                bestRank = rank
+            }
+        }
+        return best
+    }
+
+    /** Makes the note a link names (in folders from the vault's top), or finds it there. */
+    fun createLinkedNote(target: String): File {
+        val name = linkName(target)
+        if (name.isEmpty() || name.startsWith(".") || "/." in name || '\\' in name)
+            throw IOException("A note can't be named ${target.trim()}.")
+        val file = File(root, if (isNoteName(name.substringAfterLast('/'))) name else "$name.md")
+        if (!contains(file)) throw IOException("Could not create the note $name.")
+        file.parentFile?.mkdirs()
+        if (!file.exists() && !file.createNewFile()) throw IOException("Could not create the note $name.")
+        return file
+    }
+
     companion object {
         private val conflictPattern =
             Regex("""^(.*)\.sync-conflict-\d{8}-\d{6}-[A-Z0-9]{7}(\.[^.]*)?$""")
         private val stampFormat = DateTimeFormatter.ofPattern("yyyy-MM-dd HHmmss")
+
+        /** A link's name as a note's path would have it: without stray slashes or dots. */
+        fun linkName(target: String): String {
+            val parts = ArrayDeque<String>()
+            for (part in target.trim().split('/')) when (part) {
+                "", "." -> {}
+                ".." -> if (parts.isNotEmpty() && parts.last() != "..") parts.removeLast() else parts.addLast("..")
+                else -> parts.addLast(part)
+            }
+            return parts.joinToString("/").ifEmpty { if (target.trim().isEmpty()) "" else "." }
+        }
 
         fun isNoteName(name: String): Boolean {
             val extension = name.substringAfterLast('.', "").lowercase()

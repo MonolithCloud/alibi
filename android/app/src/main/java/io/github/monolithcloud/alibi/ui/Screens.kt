@@ -53,6 +53,21 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import android.os.SystemClock
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.waitForUpOrCancellation
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.text.input.KeyboardCapitalization
+import androidx.compose.ui.text.input.VisualTransformation
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.unit.TextUnit
+import io.github.monolithcloud.alibi.editing.Editing
+import io.github.monolithcloud.alibi.editing.MarkdownStyle
+import io.github.monolithcloud.alibi.editing.Outline
 import io.github.monolithcloud.alibi.vault.NoteFile
 import io.github.monolithcloud.alibi.vault.Vault
 import kotlinx.coroutines.delay
@@ -230,7 +245,10 @@ private fun RenameDialog(entry: Vault.Entry, onDone: (String) -> Unit, onCancel:
 
 @Composable
 private fun EditorScreen(state: AlibiState, editor: AlibiState.Editor) {
-    BackHandler { editor.commitTitle(); state.close() }
+    BackHandler {
+        editor.commitTitle()
+        if (!state.back()) state.close()
+    }
     // Auto-save a moment after typing stops.
     LaunchedEffect(editor, editor.text.text) {
         delay(800)
@@ -242,16 +260,30 @@ private fun EditorScreen(state: AlibiState, editor: AlibiState.Editor) {
         focusedIndicatorColor = Color.Transparent,
         unfocusedIndicatorColor = Color.Transparent,
     )
+    val colors = MaterialTheme.colorScheme
+    val style = remember(colors) {
+        MarkdownStyle(colors.surface, colors.onSurface, colors.primary, colors.error, colors.tertiary, colors.surfaceVariant)
+    }
+    val caret = editor.text.selection.start
+    val keys = state.linkKeys
+    val transformation = remember(style, caret, keys) {
+        VisualTransformation { page -> style.transform(page.text, caret, { state.vault.hasLinkTarget(it, keys) }) }
+    }
+    var focused by remember { mutableStateOf(false) }
+
     Column(Modifier.fillMaxSize().imePadding()) {
-        TextField(
-            editor.title, { editor.title = it },
-            Modifier.fillMaxWidth().onFocusChanged { if (!it.isFocused) editor.commitTitle() },
-            textStyle = MaterialTheme.typography.headlineSmall,
-            singleLine = true,
-            colors = bare,
-            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
-            keyboardActions = KeyboardActions(onDone = { editor.commitTitle() }),
-        )
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            TextField(
+                editor.title, { editor.title = it },
+                Modifier.weight(1f).testTag("title").onFocusChanged { if (!it.isFocused) editor.commitTitle() },
+                textStyle = MaterialTheme.typography.headlineSmall,
+                singleLine = true,
+                colors = bare,
+                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+                keyboardActions = KeyboardActions(onDone = { editor.commitTitle() }),
+            )
+            OutlineButton(editor)
+        }
         editor.conflictOf?.let { original ->
             Notice(
                 "A conflict copy of $original, from another device's edit at the same time.",
@@ -274,10 +306,85 @@ private fun EditorScreen(state: AlibiState, editor: AlibiState.Editor) {
         HorizontalDivider()
         TextField(
             editor.text, editor::edit,
-            Modifier.fillMaxSize(),
-            textStyle = MaterialTheme.typography.bodyLarge,
+            Modifier.fillMaxWidth().weight(1f).testTag("page")
+                .onFocusChanged { focused = it.isFocused }
+                .pointerInput(editor) {
+                    // Watches taps without taking them, so the field still places the caret.
+                    awaitEachGesture {
+                        val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+                        val up = waitForUpOrCancellation(PointerEventPass.Initial) ?: return@awaitEachGesture
+                        if (up.uptimeMillis - down.uptimeMillis < 400 &&
+                            (up.position - down.position).getDistance() < viewConfiguration.touchSlop
+                        ) editor.tappedAt = SystemClock.uptimeMillis()
+                    }
+                },
+            textStyle = MaterialTheme.typography.bodyLarge.copy(lineHeight = TextUnit.Unspecified),
             colors = bare,
+            visualTransformation = transformation,
+            keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
         )
+        if (focused) LinkPicker(state, editor)
+    }
+}
+
+/** The note's headings; one tapped puts the caret there. */
+@Composable
+private fun OutlineButton(editor: AlibiState.Editor) {
+    var open by remember { mutableStateOf(false) }
+    Box {
+        TextButton(onClick = { open = true }) { Text("≡", style = MaterialTheme.typography.headlineSmall) }
+        DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
+            val headings = editor.headings()
+            if (headings.isEmpty()) DropdownMenuItem(text = { Text("No headings") }, onClick = { open = false }, enabled = false)
+            headings.forEach { heading ->
+                DropdownMenuItem(
+                    text = {
+                        Text(
+                            heading.title,
+                            Modifier.padding(start = ((heading.level - 1) * 12).dp),
+                            fontWeight = if (heading.level <= 2) FontWeight.Medium else FontWeight.Normal,
+                            maxLines = 1, overflow = TextOverflow.Ellipsis,
+                        )
+                    },
+                    onClick = { open = false; editor.placeCaret(heading.textStart) },
+                )
+            }
+        }
+    }
+}
+
+/** While a [[link]] is typed: notes by name, or after "#" the headings of the note named. */
+@Composable
+private fun LinkPicker(state: AlibiState, editor: AlibiState.Editor) {
+    val typed = Editing.wikiLinkTyped(editor.text.text, editor.text.selection.start) ?: return
+    data class Choice(val label: String, val detail: String, val insert: String)
+    val choices = if (typed.heading == null) {
+        Editing.rankByName(state.linkTargets, typed.name, 30) { it.name }.map { Choice(it.name, it.folder, it.insert) }
+    } else {
+        val note = if (typed.name.isBlank()) editor.note.file else state.vault.resolveLink(typed.name, editor.note.file)
+        val headings = when (note) {
+            null -> emptyList()
+            editor.note.file -> editor.headings()
+            else -> remember(note) { runCatching { Outline.headings(note.readText()) }.getOrDefault(emptyList()) }
+        }
+        Editing.rankByName(headings, typed.heading, 30) { it.title }.map { Choice(it.title, "#".repeat(it.level), it.title) }
+    }
+    if (choices.isEmpty()) return
+    HorizontalDivider()
+    LazyRow(Modifier.fillMaxWidth().padding(vertical = 4.dp), contentPadding = PaddingValues(horizontal = 8.dp)) {
+        items(choices) { choice ->
+            TextButton(onClick = { editor.chooseLink(choice.insert, forHeading = typed.heading != null) }) {
+                Text(choice.label, maxLines = 1)
+                if (choice.detail.isNotEmpty()) {
+                    Text(
+                        "  " + choice.detail,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        style = MaterialTheme.typography.labelSmall,
+                        maxLines = 1,
+                    )
+                }
+            }
+        }
     }
 }
 
