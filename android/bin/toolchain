@@ -1,0 +1,52 @@
+#!/bin/sh
+# Alibi's Android toolchain, kept in podman and nowhere else: an image
+# (alibi-android) and a volume (alibi-android-home) for Gradle's cache and
+# adb's keys. Builds write only into this android/ folder.
+#
+#   bin/toolchain ./gradlew assembleDebug   run a command in the toolchain
+#   bin/toolchain shell                     a shell in it
+#   bin/toolchain status                    what it takes on disk
+#   bin/toolchain remove                    remove all of it, and the builds
+set -eu
+
+IMAGE=localhost/alibi-android:latest
+VOLUME=alibi-android-home
+ANDROID_DIR="$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)"
+
+build_image() {
+    podman build -t "$IMAGE" -f "$ANDROID_DIR/tools/Containerfile" "$ANDROID_DIR/tools"
+}
+
+case "${1:-}" in
+    image)
+        build_image
+        exit ;;
+    status)
+        podman image ls --format '{{.Repository}}:{{.Tag}}  {{.Size}}' "$IMAGE" 2>/dev/null || true
+        if podman volume exists "$VOLUME"; then
+            echo "$VOLUME  $(podman unshare du -sh "$(podman volume inspect -f '{{.Mountpoint}}' "$VOLUME")" | cut -f1)"
+        fi
+        du -sh "$ANDROID_DIR/.gradle" "$ANDROID_DIR/build" "$ANDROID_DIR/app/build" 2>/dev/null || true
+        exit ;;
+    remove)
+        podman image rm -f "$IMAGE" 2>/dev/null || true
+        podman volume rm -f "$VOLUME" 2>/dev/null || true
+        rm -rf "$ANDROID_DIR/.gradle" "$ANDROID_DIR/.kotlin" "$ANDROID_DIR/build" "$ANDROID_DIR/app/build"
+        echo "Removed the Android toolchain and builds. (The archlinux base image stays; podman image rm archlinux to drop it.)"
+        exit ;;
+    shell)
+        set -- bash ;;
+    "")
+        sed -n '2,10p' "$0" | sed 's/^# \{0,1\}//'
+        exit 1 ;;
+esac
+
+podman image exists "$IMAGE" || build_image
+# The host's network, so adb can reach the phone over wireless debugging;
+# the caller's own user, so what it writes here is theirs.
+TTY=""
+[ -t 0 ] && TTY="-t"
+exec podman run --rm -i $TTY --network host --userns=keep-id \
+    -v "$ANDROID_DIR:/work" -v "$VOLUME:/home/builder:U" \
+    -e HOME=/home/builder -e GRADLE_USER_HOME=/home/builder/.gradle \
+    -w /work "$IMAGE" "$@"
