@@ -5,7 +5,8 @@ import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
-import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.ParagraphStyle
+import androidx.compose.ui.text.style.LineHeightStyle
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.OffsetMapping
@@ -27,6 +28,8 @@ class MarkdownStyle(
     h1: Color,
     h2: Color,
     val codeBackground: Color,
+    /** A heading's line height, in its own letters' size (the desktop's 120 %). */
+    private val headingLineHeight: Float = 1.2f,
 ) {
     private fun mix(from: Color, to: Color, amount: Float) = lerp(from, to, amount)
 
@@ -38,8 +41,9 @@ class MarkdownStyle(
     private val openBox = SpanStyle(color = accent)
     private val doneBox = marker
     private val doneTask = SpanStyle(color = mix(background, text, 0.5f), textDecoration = TextDecoration.LineThrough)
-    private val code = SpanStyle(fontFamily = FontFamily.Monospace, background = codeBackground)
-    private val fence = SpanStyle(fontFamily = FontFamily.Monospace, color = marker.color, background = codeBackground)
+    // The page's font is monospaced already: code differs by its panel, as on the desktop.
+    private val code = SpanStyle(background = codeBackground)
+    private val fence = SpanStyle(color = marker.color, background = codeBackground)
     private val link = SpanStyle(color = accent, textDecoration = TextDecoration.Underline)
     private val missingLink = SpanStyle(color = mix(background, accent, 0.5f), textDecoration = TextDecoration.Underline)
     private val mark = SpanStyle(color = accent, textDecoration = TextDecoration.None)
@@ -73,6 +77,8 @@ class MarkdownStyle(
         // Hidden ranges, and characters drawn as a mark instead, in file positions.
         val hidden = mutableListOf<IntRange>()
         val replaced = mutableMapOf<Int, String>()
+        // Heading lines, with their level: a tighter line, for larger letters.
+        val headings = mutableListOf<Triple<Int, Int, Int>>()
         fun style(s: SpanStyle, from: Int, to: Int) { if (to > from) styles += Triple(s, from, to) }
 
         var fenceOpen = 0
@@ -93,6 +99,7 @@ class MarkdownStyle(
                 continue
             }
             if (line.isEmpty()) continue
+            headingLine.find(line)?.let { headings += Triple(at, at + line.length, it.groupValues[1].length) }
             blockStyles(line) { s, from, to -> style(s, at + from, at + to) }
             val caretInLine = if (caret in at..at + line.length) caret - at else -1
             inlineStyles(line, caretInLine, linkExists,
@@ -105,8 +112,25 @@ class MarkdownStyle(
             append(source)
             for ((s, from, to) in styles) addStyle(s, from, to)
         }
-        if (hidden.isEmpty() && replaced.isEmpty()) return TransformedText(styled, OffsetMapping.Identity)
-        return cut(styled, hidden.sortedBy { it.first }, replaced)
+        val page = if (hidden.isEmpty() && replaced.isEmpty()) TransformedText(styled, OffsetMapping.Identity)
+            else cut(styled, hidden.sortedBy { it.first }, replaced)
+        if (headings.isEmpty()) return page
+        // Paragraph styles go on the page as shown, so a hidden link never splits one.
+        val lined = buildAnnotatedString {
+            append(page.text)
+            for ((from, to, level) in headings) {
+                addStyle(
+                    ParagraphStyle(
+                        lineHeight = (scales[level - 1] * headingLineHeight).em,
+                        lineHeightStyle = LineHeightStyle(LineHeightStyle.Alignment.Center, LineHeightStyle.Trim.None),
+                    ),
+                    page.offsetMapping.originalToTransformed(from),
+                    // With its newline, or that newline would start an empty paragraph of its own.
+                    page.offsetMapping.originalToTransformed(minOf(to + 1, source.length)),
+                )
+            }
+        }
+        return TransformedText(lined, page.offsetMapping)
     }
 
     private fun blockStyles(line: String, style: (SpanStyle, Int, Int) -> Unit) {

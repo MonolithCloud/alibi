@@ -14,6 +14,8 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
@@ -63,8 +65,9 @@ import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.VisualTransformation
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.unit.TextUnit
+import androidx.compose.ui.text.style.LineHeightStyle
 import io.github.monolithcloud.alibi.editing.Editing
 import io.github.monolithcloud.alibi.editing.MarkdownStyle
 import io.github.monolithcloud.alibi.editing.Outline
@@ -117,132 +120,6 @@ private fun AccessScreen() {
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
-@Composable
-private fun VaultScreen(state: AlibiState) {
-    var renaming by remember { mutableStateOf<Vault.Entry?>(null) }
-    var trashing by remember { mutableStateOf<Vault.Entry?>(null) }
-
-    Scaffold(
-        topBar = { TopAppBar(title = { Text("Alibi") }) },
-        floatingActionButton = {
-            FloatingActionButton(onClick = { state.newNote() }) { Text("+", style = MaterialTheme.typography.headlineSmall) }
-        },
-    ) { padding ->
-        if (state.rows.isEmpty()) {
-            Box(Modifier.padding(padding).fillMaxSize().padding(32.dp), contentAlignment = Alignment.Center) {
-                Text(
-                    if (state.vault.root.isDirectory) "No notes yet." else "No vault at ${state.vault.root.path}.",
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
-        }
-        LazyColumn(Modifier.padding(padding).fillMaxSize()) {
-            items(state.rows, key = { it.file.path }) { entry ->
-                EntryRow(
-                    entry,
-                    onOpen = { if (entry.folder) state.toggle(entry) else state.open(entry.file) },
-                    onNewNote = { state.newNote(entry.file) },
-                    onRename = { renaming = entry },
-                    onTrash = { trashing = entry },
-                )
-            }
-        }
-    }
-
-    renaming?.let { entry ->
-        RenameDialog(entry, onDone = { name -> if (state.rename(entry, name)) renaming = null }, onCancel = { renaming = null })
-    }
-    trashing?.let { entry ->
-        AlertDialog(
-            onDismissRequest = { trashing = null },
-            title = { Text("Move ${entry.name} to the trash?") },
-            text = { Text("Alibi keeps it in .alibi/trash on this phone. Other devices remove it too.") },
-            confirmButton = {
-                TextButton(onClick = { state.trash(entry); trashing = null }) {
-                    Text("Move to trash", color = MaterialTheme.colorScheme.error)
-                }
-            },
-            dismissButton = { TextButton(onClick = { trashing = null }) { Text("Cancel") } },
-        )
-    }
-}
-
-@OptIn(ExperimentalFoundationApi::class)
-@Composable
-private fun EntryRow(
-    entry: Vault.Entry,
-    onOpen: () -> Unit,
-    onNewNote: () -> Unit,
-    onRename: () -> Unit,
-    onTrash: () -> Unit,
-) {
-    var menu by remember { mutableStateOf(false) }
-    val conflict = entry.conflictOf != null
-    Box {
-        Row(
-            Modifier.fillMaxWidth()
-                .combinedClickable(onClick = onOpen, onLongClick = { menu = true })
-                .padding(start = (16 + entry.depth * 20).dp, end = 16.dp, top = 14.dp, bottom = 14.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Text(
-                when {
-                    entry.folder && entry.expanded -> "▾"
-                    entry.folder -> "▸"
-                    conflict -> "!"
-                    else -> ""
-                },
-                Modifier.width(20.dp),
-                color = if (conflict) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
-                fontWeight = FontWeight.Bold,
-            )
-            Text(
-                if (conflict) "Conflict copy · " + conflictWhen(entry.name)
-                else if (entry.folder) entry.name else entry.file.nameWithoutExtension,
-                Modifier.weight(1f),
-                color = if (conflict) MaterialTheme.colorScheme.error else Color.Unspecified,
-                fontWeight = if (entry.folder) FontWeight.Medium else FontWeight.Normal,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-            if (entry.conflicts > 0) {
-                Text("${entry.conflicts}", color = MaterialTheme.colorScheme.error, fontWeight = FontWeight.Bold)
-            }
-        }
-        DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
-            if (entry.folder) DropdownMenuItem(text = { Text("New note here") }, onClick = { menu = false; onNewNote() })
-            DropdownMenuItem(text = { Text("Rename") }, onClick = { menu = false; onRename() })
-            DropdownMenuItem(text = { Text("Move to trash") }, onClick = { menu = false; onTrash() })
-        }
-    }
-}
-
-/** "2026-12-10 20:17" from a conflict copy's name. */
-private fun conflictWhen(name: String): String {
-    val m = Regex("""sync-conflict-(\d{4})(\d\d)(\d\d)-(\d\d)(\d\d)""").find(name) ?: return name
-    val (y, mo, d, h, mi) = m.destructured
-    return "$y-$mo-$d $h:$mi"
-}
-
-@Composable
-private fun RenameDialog(entry: Vault.Entry, onDone: (String) -> Unit, onCancel: () -> Unit) {
-    var name by remember { mutableStateOf(if (entry.folder) entry.name else entry.file.nameWithoutExtension) }
-    AlertDialog(
-        onDismissRequest = onCancel,
-        title = { Text("Rename") },
-        text = {
-            OutlinedTextField(
-                name, { name = it }, singleLine = true,
-                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
-                keyboardActions = KeyboardActions(onDone = { onDone(name) }),
-            )
-        },
-        confirmButton = { TextButton(onClick = { onDone(name) }) { Text("Rename") } },
-        dismissButton = { TextButton(onClick = onCancel) { Text("Cancel") } },
-    )
-}
-
 @Composable
 private fun EditorScreen(state: AlibiState, editor: AlibiState.Editor) {
     BackHandler {
@@ -261,8 +138,9 @@ private fun EditorScreen(state: AlibiState, editor: AlibiState.Editor) {
         unfocusedIndicatorColor = Color.Transparent,
     )
     val colors = MaterialTheme.colorScheme
-    val style = remember(colors) {
-        MarkdownStyle(colors.surface, colors.onSurface, colors.primary, colors.error, colors.tertiary, colors.surfaceVariant)
+    val type = LocalType.current
+    val style = remember(colors, type) {
+        MarkdownStyle(colors.surface, colors.onSurface, colors.primary, colors.error, colors.tertiary, colors.surfaceVariant, type.headingLineHeight)
     }
     val caret = editor.text.selection.start
     val keys = state.linkKeys
@@ -270,13 +148,16 @@ private fun EditorScreen(state: AlibiState, editor: AlibiState.Editor) {
         VisualTransformation { page -> style.transform(page.text, caret, { state.vault.hasLinkTarget(it, keys) }) }
     }
     var focused by remember { mutableStateOf(false) }
+    // Ticking a todo or following a link while reading leaves the keyboard down.
+    val focusManager = LocalFocusManager.current
+    LaunchedEffect(editor.dropKeyboard) { if (editor.dropKeyboard > 0) focusManager.clearFocus() }
 
     Column(Modifier.fillMaxSize().imePadding()) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             TextField(
                 editor.title, { editor.title = it },
                 Modifier.weight(1f).testTag("title").onFocusChanged { if (!it.isFocused) editor.commitTitle() },
-                textStyle = MaterialTheme.typography.headlineSmall,
+                textStyle = type.noteTitle.copy(color = colors.onSurface),
                 singleLine = true,
                 colors = bare,
                 keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
@@ -303,7 +184,7 @@ private fun EditorScreen(state: AlibiState, editor: AlibiState.Editor) {
             )
             else -> {}
         }
-        HorizontalDivider()
+        Box(Modifier.fillMaxWidth().height(1.dp).background(lineColor()))
         TextField(
             editor.text, editor::edit,
             Modifier.fillMaxWidth().weight(1f).testTag("page")
@@ -315,10 +196,16 @@ private fun EditorScreen(state: AlibiState, editor: AlibiState.Editor) {
                         val up = waitForUpOrCancellation(PointerEventPass.Initial) ?: return@awaitEachGesture
                         if (up.uptimeMillis - down.uptimeMillis < 400 &&
                             (up.position - down.position).getDistance() < viewConfiguration.touchSlop
-                        ) editor.tappedAt = SystemClock.uptimeMillis()
+                        ) {
+                            editor.typingBeforeTap = focused
+                            editor.tappedAt = SystemClock.uptimeMillis()
+                        }
                     }
                 },
-            textStyle = MaterialTheme.typography.bodyLarge.copy(lineHeight = TextUnit.Unspecified),
+            textStyle = type.page.copy(
+                color = colors.onSurface,
+                lineHeightStyle = LineHeightStyle(LineHeightStyle.Alignment.Center, LineHeightStyle.Trim.None),
+            ),
             colors = bare,
             visualTransformation = transformation,
             keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
@@ -332,16 +219,17 @@ private fun EditorScreen(state: AlibiState, editor: AlibiState.Editor) {
 private fun OutlineButton(editor: AlibiState.Editor) {
     var open by remember { mutableStateOf(false) }
     Box {
-        TextButton(onClick = { open = true }) { Text("≡", style = MaterialTheme.typography.headlineSmall) }
-        DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
+        IconButton("panel-right", "Outline", lit = open) { open = true }
+        FolioMenu(expanded = open, onDismiss = { open = false }) {
             val headings = editor.headings()
-            if (headings.isEmpty()) DropdownMenuItem(text = { Text("No headings") }, onClick = { open = false }, enabled = false)
+            if (headings.isEmpty()) FolioMenuItem("No headings", enabled = false) { open = false }
             headings.forEach { heading ->
                 DropdownMenuItem(
                     text = {
                         Text(
                             heading.title,
                             Modifier.padding(start = ((heading.level - 1) * 12).dp),
+                            color = MaterialTheme.colorScheme.onSurface,
                             fontWeight = if (heading.level <= 2) FontWeight.Medium else FontWeight.Normal,
                             maxLines = 1, overflow = TextOverflow.Ellipsis,
                         )

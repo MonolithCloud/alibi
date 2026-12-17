@@ -73,8 +73,13 @@ class AlibiState(
     var linkKeys by mutableStateOf(Vault.LinkKeys(emptyList(), emptyList()))
         private set
 
+    /** The desktop's theme, shared in the vault; null until it shares one. */
+    var palette by mutableStateOf<Palette?>(null)
+        private set
+
     fun rescan() {
         if (!hasAccess) return
+        Palette.of(vault.root).let { if (it != palette) palette = it }
         rows = if (vault.root.isDirectory) vault.entries(expanded) else emptyList()
         linkTargets = vault.linkTargets()
         linkKeys = vault.linkKeys()
@@ -94,7 +99,8 @@ class AlibiState(
             FileObserver.MOVED_TO or FileObserver.CLOSE_WRITE or FileObserver.DELETE_SELF
         observer = object : FileObserver(folders, mask) {
             override fun onEvent(event: Int, path: String?) {
-                if (path != null && path.startsWith(".")) return
+                // Tools' hidden files aside, but the shared theme counts.
+                if (path != null && path.startsWith(".") && path != Palette.FILE_NAME) return
                 main.removeCallbacks(rescanSoon)
                 main.postDelayed(rescanSoon, 300)
             }
@@ -112,6 +118,20 @@ class AlibiState(
         try { action() } catch (e: IOException) { message = e.message }
     }
 
+    /** The note last open, lit in the list as the desktop lights the open one. */
+    var current by mutableStateOf(prefs.getString("current", null))
+        private set
+
+    /** A new folder, ready to be named: the list asks for its name at once. */
+    var naming by mutableStateOf<Vault.Entry?>(null)
+
+    fun newFolder(parent: File? = null) = attempt {
+        val folder = vault.createFolder(parent)
+        parent?.let { expanded = expanded + vault.relativePath(it) }
+        rescan()
+        naming = Vault.Entry(folder, folder.name, 0, folder = true)
+    }
+
     fun newNote(folder: File? = null) = attempt {
         val file = vault.createNote(folder)
         folder?.let { expanded = expanded + vault.relativePath(it) }
@@ -124,6 +144,10 @@ class AlibiState(
         attempt {
             val target = vault.rename(entry.file, name)
             editor?.let { if (it.note.file == entry.file) it.movedTo(target) }
+            if (current == entry.file.path) {
+                current = target.path
+                prefs.edit().putString("current", target.path).apply()
+            }
             done = true
         }
         rescan()
@@ -154,7 +178,8 @@ class AlibiState(
             heading?.takeIf { it.isNotBlank() }?.let {
                 if (!opened.goToHeading(it)) message = "There's no heading $it there."
             }
-            prefs.edit().putString("open", file.path).apply()
+            prefs.edit().putString("open", file.path).putString("current", file.path).apply()
+            current = file.path
         }
     }
 
@@ -231,6 +256,10 @@ class AlibiState(
 
         /** When the page was last tapped: a tap on a todo's box ticks it, on a link follows it. */
         var tappedAt = 0L
+        /** Whether the page had the keyboard before that tap. */
+        var typingBeforeTap = false
+        /** Set when a tap ticked or followed something while nobody was typing: the keyboard goes away again. */
+        var dropKeyboard by mutableStateOf(0)
 
         fun edit(value: TextFieldValue) {
             val old = text
@@ -238,7 +267,10 @@ class AlibiState(
                 val tap = SystemClock.uptimeMillis() - tappedAt < 700
                 if (tap && value.selection.collapsed && old.composition == null) {
                     tappedAt = 0
-                    if (tapped(old, value.selection.start)) return
+                    if (tapped(old, value.selection.start)) {
+                        if (!typingBeforeTap) dropKeyboard++
+                        return
+                    }
                 }
                 text = value
                 return

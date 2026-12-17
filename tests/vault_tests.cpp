@@ -196,6 +196,42 @@ private slots:
         }
     }
 
+    // The desktop's palette rides along in the vault for the phone, written
+    // only when it changed (so Syncthing has nothing to send otherwise).
+    void sharesThePalette() {
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        const QString vaultPath = dir.filePath(QStringLiteral("vault"));
+        QVERIFY(QDir().mkpath(vaultPath));
+        const QString colors = dir.filePath(QStringLiteral("colors.toml"));
+        const auto writeColors = [&](const QByteArray &text) {
+            QFile file(colors);
+            QVERIFY(file.open(QIODevice::WriteOnly));
+            file.write(text);
+        };
+        writeColors("accent = \"#7d82d9\"\n");
+        SyncthingProvider sync;
+        Vault vault(&sync);
+        vault.setPath(vaultPath);
+        vault.sharePalette(colors, 6);
+        QFile shared(QDir(vaultPath).filePath(QStringLiteral(".alibi-theme.toml")));
+        QVERIFY(shared.open(QIODevice::ReadOnly));
+        QCOMPARE(shared.readAll(), QByteArray("accent = \"#7d82d9\"\n\n"
+            "# Shared by Alibi: the desktop's window rounding, for the phone's corners.\nalibi_rounding = 6\n"));
+        shared.close();
+        const QDateTime first = QFileInfo(shared).lastModified();
+        QTest::qWait(20);
+        vault.sharePalette(colors, 6);
+        QCOMPARE(QFileInfo(shared).lastModified(), first);
+        writeColors("accent = \"#ff0000\"\n");
+        vault.sharePalette(colors, 0);
+        QVERIFY(shared.open(QIODevice::ReadOnly));
+        QVERIFY(shared.readAll().startsWith("accent = \"#ff0000\"\n"));
+        // Hidden, so the tree leaves it out.
+        for (int row = 0; row < vault.rowCount(); ++row)
+            QVERIFY(!vault.data(vault.index(row), Qt::DisplayRole).toString().startsWith(QLatin1Char('.')));
+    }
+
     void editingVectors() {
         QFile source(QFINDTESTDATA("../src/AlibiEditing.js"));
         QFile vectors(QFINDTESTDATA("vectors/editing.json"));

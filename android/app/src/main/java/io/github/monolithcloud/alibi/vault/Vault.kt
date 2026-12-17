@@ -86,6 +86,14 @@ class Vault(val root: File) {
         return file
     }
 
+    /** Creates an empty folder named New folder (New folder 2, …) in [parent], or the vault's top. */
+    fun createFolder(parent: File? = null): File {
+        val target = parent?.takeIf { contains(it) && it.isDirectory } ?: root
+        val folder = File(target, uniqueName(target, "New folder", ""))
+        if (!folder.mkdirs()) throw IOException("Could not create a folder in ${target.name}.")
+        return folder
+    }
+
     /** Where [file] would go if renamed to [newName], or null if that name can't be used. */
     fun renameTarget(file: File, newName: String): File? {
         var name = newName.trim()

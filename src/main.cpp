@@ -1,3 +1,4 @@
+#include <QDir>
 #include <QFont>
 #include <QFontDatabase>
 #include <QApplication>
@@ -98,6 +99,14 @@ int main(int argc, char *argv[]) {
     QObject::connect(&vault, &Vault::pathChanged, &sync, [&sync, &vault] { sync.setFolder(vault.path()); });
     engine.rootContext()->setContextProperty(QStringLiteral("sync"), &sync);
     QObject::connect(&backend, &Backend::aboutToDiscard, &vault, &Vault::backup);
+    // The phone wears the desktop's theme: its palette rides along in the vault.
+    const auto sharePalette = [&vault, &theme] {
+        vault.sharePalette(QDir::homePath() + QStringLiteral("/.local/state/omarchy/current/theme/colors.toml"),
+                           theme.radius());
+    };
+    sharePalette();
+    QObject::connect(&theme, &Theme::changed, &vault, sharePalette);
+    QObject::connect(&vault, &Vault::pathChanged, &vault, sharePalette);
     QObject::connect(&vault, &Vault::failed, &backend, &Backend::setProblemStatus);
     engine.rootContext()->setContextProperty(QStringLiteral("vault"), &vault);
     // Links to notes that aren't there yet are drawn fainter.

@@ -138,6 +138,11 @@ public slots:
     // Keeps a copy of text that is about to be lost. The reason ends up in
     // the backup's name ("unsaved", "replaced").
     void backup(const QString &filePath, const QString &text, const QString &reason);
+    // Copies the Omarchy palette (a colors.toml) into the vault as
+    // .alibi-theme.toml, which Syncthing carries to the phone, so Alibi there
+    // wears the desktop's theme, with the window rounding (alibi_rounding)
+    // so its corners match. Writes only when it changed.
+    void sharePalette(const QString &colorsToml, int rounding = 0);
     void rescan();
 
 signals:

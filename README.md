@@ -98,7 +98,10 @@ Omawrite speaks the language picked under Omarchy's Setup > Language and switche
 - `xdg-desktop-portal` and a portal backend
 
 The IBM Plex Mono font is bundled under the SIL Open Font License 1.1; see
-`fonts/OFL.txt`. The font is copyright IBM Corp.
+`fonts/OFL.txt`. The font is copyright IBM Corp. The Android app ships the
+same files, and JetBrains Mono (copyright The JetBrains Mono Project
+Authors, also under the SIL Open Font License 1.1; see
+`android/app/src/main/assets/jetbrains-mono/OFL.txt`).
 
 ## Build
 

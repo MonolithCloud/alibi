@@ -20,6 +20,12 @@ android {
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
+    // The desktop's editor font (IBM Plex Mono, OFL) from the repo's fonts/,
+    // so both apps ship the same files.
+    sourceSets {
+        getByName("main") { assets.directories.add("../../fonts") }
+    }
+
     buildFeatures {
         compose = true
     }

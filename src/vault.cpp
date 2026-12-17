@@ -542,6 +542,27 @@ void Vault::backup(const QString &filePath, const QString &text, const QString &
         emit failed(tr("Could not keep a backup of %1.").arg(info.fileName()));
 }
 
+void Vault::sharePalette(const QString &colorsToml, int rounding) {
+    if (m_path.isEmpty() || !QFileInfo(m_path).isDir())
+        return;
+    QFile source(colorsToml);
+    if (!source.open(QIODevice::ReadOnly))
+        return;
+    QByteArray palette = source.readAll();
+    if (!palette.endsWith('\n'))
+        palette += '\n';
+    palette += "\n# Shared by Alibi: the desktop's window rounding, for the phone's corners.\nalibi_rounding = "
+        + QByteArray::number(rounding) + "\n";
+    const QString target = QDir(m_path).filePath(QStringLiteral(".alibi-theme.toml"));
+    QFile current(target);
+    if (current.open(QIODevice::ReadOnly) && current.readAll() == palette)
+        return;
+    current.close();
+    QSaveFile file(target);
+    if (!file.open(QIODevice::WriteOnly) || file.write(palette) < 0 || !file.commit())
+        emit failed(tr("Could not share the theme with your other devices."));
+}
+
 namespace {
 
 // A link's name as a note's file would have it: without the extension

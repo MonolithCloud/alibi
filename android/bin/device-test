@@ -11,8 +11,8 @@ exec bin/toolchain sh -c '
     set -e
     [ -n "$0" ] && adb connect "$0" >/dev/null && S="-s $0" || S=""
     ./gradlew -q assembleDebug assembleDebugAndroidTest
-    adb $S install -r app/build/outputs/apk/debug/app-debug.apk >/dev/null
-    adb $S install -r app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk >/dev/null
+    adb $S install -r app/build/outputs/apk/debug/app-debug.apk | grep -v "^Performing\|^Success" || true
+    adb $S install -r app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk | grep -v "^Performing\|^Success" || true
     ARGS=""
     [ -n "$1" ] && ARGS="-e class io.github.monolithcloud.alibi.$1"
     adb $S shell am instrument -w $ARGS io.github.monolithcloud.alibi.test/androidx.test.runner.AndroidJUnitRunner | tee app/build/device-test.log | tail -25

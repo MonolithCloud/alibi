@@ -19,7 +19,11 @@ import androidx.test.platform.app.InstrumentationRegistry
 import io.github.monolithcloud.alibi.ui.AlibiApp
 import io.github.monolithcloud.alibi.ui.AlibiState
 import io.github.monolithcloud.alibi.ui.AlibiTheme
+import androidx.compose.ui.test.assertIsNotFocused
+import androidx.compose.ui.test.longClick
+import androidx.compose.ui.test.performTextReplacement
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
@@ -47,7 +51,7 @@ class EditorDeviceTest {
         note("Home.md", "# Home\n\n## Section\nWelcome.\n")
         note("Other.md", "Other text\n")
         compose.runOnUiThread { state = AlibiState(context, settings = "alibi-test", vaultFolder = vault) }
-        compose.setContent { AlibiTheme { AlibiApp(state) } }
+        compose.setContent { AlibiTheme(state.palette) { AlibiApp(state) } }
         compose.runOnUiThread { state.onResume() }
     }
 
@@ -106,6 +110,58 @@ class EditorDeviceTest {
         shot("02-styles")
     }
 
+    @Test fun wearsTheDesktopTheme() {
+        // As the desktop shares it: a copy of the Omarchy theme's colors.toml.
+        note(".alibi-theme.toml", """
+            mode = "dark"
+            accent = "#7d82d9"
+            background = "#060B1E"
+            lighter_background = "#131a3a"
+            foreground = "#ffcead"
+            red = "#ED5B5A"
+            green = "#92a593"
+            yellow = "#E9BB4F"
+        """.trimIndent())
+        note("Styles.md", "# Chapter\n## Section\n### Deeper\nSome **bold** and `code`.\n- [ ] open\n- [x] done\nSee [[Home]].\n")
+        compose.runOnUiThread { state.rescan() }
+        assertEquals(androidx.compose.ui.graphics.Color(0xFF7D82D9), state.palette!!.accent)
+        shot("08-theme-tree")
+        open("Styles")
+        shot("09-theme-note")
+    }
+
+    private fun theme() = note(".alibi-theme.toml", listOf(
+        "mode = \"dark\"", "accent = \"#7d82d9\"", "background = \"#060B1E\"",
+        "lighter_background = \"#131a3a\"", "foreground = \"#ffcead\"", "red = \"#ED5B5A\"",
+        "green = \"#92a593\"", "yellow = \"#E9BB4F\"", "alibi_rounding = 0",
+    ).joinToString("\n"))
+
+    @Test fun theListLooksLikeTheDesktopSidebar() {
+        theme()
+        note("Projects/Plan.md", "plan")
+        note("Projects/Ideas/Later.md", "later")
+        note("Other.sync-conflict-20261210-201738-ABCD234.md", "theirs")
+        compose.runOnUiThread { state.rescan() }
+        compose.onNodeWithText("Projects").performClick()
+        open("Other")
+        compose.runOnUiThread { state.close() }
+        compose.waitForIdle()
+        shot("10-list")
+        // Long-press: the desktop's menu.
+        compose.onNodeWithText("Projects").performTouchInput { longClick() }
+        compose.waitForIdle()
+        shot("11-menu")
+        compose.onNodeWithText("New folder").performClick()
+        compose.waitForIdle()
+        shot("12-name-folder")
+        compose.onNodeWithText("Rename", useUnmergedTree = true).assertExists()
+        compose.onNode(androidx.compose.ui.test.hasSetTextAction()).performTextReplacement("Archive")
+        compose.onNodeWithText("Rename").performClick()
+        compose.waitForIdle()
+        assertTrue(File(vault, "Projects/Archive").isDirectory)
+        compose.onNodeWithText("Archive").assertExists()
+    }
+
     @Test fun typingHelpers() {
         open("Other")
         page.performClick()
@@ -156,6 +212,8 @@ class EditorDeviceTest {
         tapAt(3)
         // Ticked goes to the bottom of its list, as on the desktop.
         assertEquals("- [ ] two\n- [x] done\n- [x] one\n", text)
+        // Ticked while reading: no keyboard.
+        page.assertIsNotFocused()
         shot("07-ticked")
         saved("Todos.md", text)
     }

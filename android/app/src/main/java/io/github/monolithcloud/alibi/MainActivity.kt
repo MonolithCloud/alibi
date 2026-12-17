@@ -15,7 +15,7 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         state = AlibiState(applicationContext)
-        setContent { AlibiTheme { AlibiApp(state) } }
+        setContent { AlibiTheme(state.palette) { AlibiApp(state) } }
     }
 
     override fun onResume() {
