@@ -241,6 +241,13 @@ private slots:
         const QString code = QString::fromUtf8(source.readAll()).remove(QStringLiteral(".pragma library"));
         const QJSValue loaded = engine.evaluate(code);
         QVERIFY2(!loaded.isError(), qPrintable(loaded.toString()));
+        // toggleWrap, through the stand-in editor the cases share.
+        for (const char *extra : {"../src/EditorMutations.js", "vectors/toggle-wrap-on.js"}) {
+            QFile file(QFINDTESTDATA(extra));
+            QVERIFY(file.open(QIODevice::ReadOnly));
+            const QJSValue more = engine.evaluate(QString::fromUtf8(file.readAll()).remove(QStringLiteral(".pragma library")));
+            QVERIFY2(!more.isError(), qPrintable(more.toString()));
+        }
         const QJSValue json = engine.globalObject().property(QStringLiteral("JSON"));
         const QJsonArray cases = QJsonDocument::fromJson(vectors.readAll()).array();
         QVERIFY(cases.size() > 50);

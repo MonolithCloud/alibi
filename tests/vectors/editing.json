@@ -81,5 +81,17 @@
   {"fn":"rankByName","args":[[{"name":"Home"},{"name":"Today"},{"name":"Software"},{"name":"Home office"},{"name":"My home"}],"home",10],"out":[{"name":"Home"},{"name":"Home office"},{"name":"My home"}]},
   {"fn":"rankByName","args":[[{"name":"b"},{"name":"a"},{"name":"c"}],"",2],"out":[{"name":"b"},{"name":"a"}]},
   {"fn":"rankByName","args":[[{"name":"Red Code/Plan"},{"name":"Code"},{"name":"Decode"}],"code",10],"out":[{"name":"Code"},{"name":"Red Code/Plan"},{"name":"Decode"}]},
-  {"fn":"rankByName","args":[[{"name":"a (b)"},{"name":"x"}],"(b",10],"out":[{"name":"a (b)"}]}
+  {"fn":"rankByName","args":[[{"name":"a (b)"},{"name":"x"}],"(b",10],"out":[{"name":"a (b)"}]},
+  {"fn":"toggleWrapOn","args":["plain word",6,10,"**",null],"out":{"text":"plain **word**","start":8,"end":12}},
+  {"fn":"toggleWrapOn","args":["**word**",2,6,"**",null],"out":{"text":"word","start":0,"end":4}},
+  {"fn":"toggleWrapOn","args":["**word**",0,8,"**",null],"out":{"text":"word","start":0,"end":4}},
+  {"fn":"toggleWrapOn","args":["*word*",1,5,"*",null],"out":{"text":"word","start":0,"end":4}},
+  {"fn":"toggleWrapOn","args":["**a** and **b**",2,13,"**",null],"out":{"text":"****a** and **b****","start":4,"end":15}},
+  {"fn":"toggleWrapOn","args":["some text",5,9,"~~",null],"out":{"text":"some ~~text~~","start":7,"end":11}},
+  {"fn":"toggleWrapOn","args":["x `code` y",2,8,"`",null],"out":{"text":"x code y","start":2,"end":6}},
+  {"fn":"toggleWrapOn","args":["",0,0,"**",null],"out":{"text":"****","start":2,"end":2}},
+  {"fn":"toggleWrapOn","args":["a **bold** b",6,6,"**",{"start":2,"end":10,"contentStart":4,"contentEnd":8,"textEnd":8}],"out":{"text":"a bold b","start":4,"end":4}},
+  {"fn":"toggleWrapOn","args":["a **bold** b",8,8,"**",{"start":2,"end":10,"contentStart":4,"contentEnd":8,"textEnd":8}],"out":{"text":"a **bold** b","start":10,"end":10}},
+  {"fn":"toggleWrapOn","args":["a **bold** b",10,10,"**",{"start":2,"end":10,"contentStart":4,"contentEnd":8,"textEnd":8}],"out":{"text":"a **bold** b","start":8,"end":8}},
+  {"fn":"toggleWrapOn","args":["***both***",5,5,"*",{"start":2,"end":8,"contentStart":3,"contentEnd":7,"textEnd":7}],"out":{"text":"**both**","start":4,"end":4}}
 ]

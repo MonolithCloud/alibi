@@ -9,13 +9,24 @@ SERIAL="${1:-}"
 FILTER="${2:-}"
 exec bin/toolchain sh -c '
     set -e
-    [ -n "$0" ] && adb connect "$0" >/dev/null && S="-s $0" || S=""
+    S=""
+    if [ -n "$0" ]; then
+        # Over Wi-Fi the first try often fails: a few more before giving up.
+        for try in 1 2 3 4 5; do
+            adb connect "$0" | grep -q "^connected\|^already" && break
+            sleep 2
+        done
+        adb -s "$0" get-state >/dev/null 2>&1 || { echo "Cannot reach the phone at $0" >&2; exit 1; }
+        S="-s $0"
+    fi
     ./gradlew -q assembleDebug assembleDebugAndroidTest
     adb $S install -r app/build/outputs/apk/debug/app-debug.apk | grep -v "^Performing\|^Success" || true
     adb $S install -r app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk | grep -v "^Performing\|^Success" || true
     ARGS=""
     [ -n "$1" ] && ARGS="-e class io.github.monolithcloud.alibi.$1"
-    adb $S shell am instrument -w $ARGS io.github.monolithcloud.alibi.test/androidx.test.runner.AndroidJUnitRunner | tee app/build/device-test.log | tail -25
+    # The test window wakes the screen and keeps it on (Xiaomi refuses adb
+    # the setting that would).
+    adb $S shell am instrument -w $ARGS io.github.monolithcloud.alibi.test/androidx.test.runner.AndroidJUnitRunner | tee app/build/device-test.log | tail -25 || true
     rm -rf app/build/device-shots
     adb $S pull /sdcard/Android/data/io.github.monolithcloud.alibi/files/device-shots app/build/ >/dev/null 2>&1 || true
 ' "$SERIAL" "$FILTER"

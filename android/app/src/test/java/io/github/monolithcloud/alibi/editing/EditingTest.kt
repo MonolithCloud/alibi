@@ -43,6 +43,15 @@ class EditingTest {
             val entries = a.getJSONArray(0).let { arr -> List(arr.length()) { arr.getJSONObject(it) } }
             JSONArray(Editing.rankByName(entries, a.getString(1), a.getInt(2)) { it.getString("name") })
         }
+        "toggleWrapOn" -> {
+            val span = a.optJSONObject(4)?.let {
+                Format.Span(it.getInt("start"), it.getInt("end"), it.getInt("contentStart"), it.getInt("contentEnd"), it.getInt("textEnd"))
+            }
+            val s = Typing.State(a.getString(0), a.getInt(1), a.getInt(2))
+            Format.toggleWrap(s, a.getString(3), span).let {
+                JSONObject().put("text", it.text).put("start", it.start).put("end", it.end)
+            }
+        }
         else -> throw AssertionError("No Kotlin port of $fn")
     }
 

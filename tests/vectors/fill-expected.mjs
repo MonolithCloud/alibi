@@ -12,6 +12,10 @@ const context = {};
 vm.createContext(context);
 vm.runInContext(source, context);
 
+// toggleWrap, through the stand-in editor both test suites use.
+vm.runInContext(fs.readFileSync(here + "../../src/EditorMutations.js", "utf8").replace(/^\.pragma library$/m, ""), context);
+vm.runInContext(fs.readFileSync(here + "toggle-wrap-on.js", "utf8"), context);
+
 const file = here + "editing.json";
 const cases = JSON.parse(fs.readFileSync(file, "utf8"));
 for (const c of cases) {

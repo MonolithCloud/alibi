@@ -6,6 +6,7 @@ import android.os.FileObserver
 import android.os.Handler
 import android.os.Looper
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.text.TextRange
@@ -57,14 +58,78 @@ class AlibiState(
         hasAccess = Environment.isExternalStorageManager()
         if (!hasAccess) return
         rescan()
-        if (editor == null) prefs.getString("open", null)?.let { path ->
-            File(path).takeIf { it.isFile }?.let { open(it) }
+        if (editor == null) {
+            // The tabs come back as they were left, the one in front in front.
+            val front = prefs.getString("open", null)
+            if (tabs.isEmpty() && front != null) tabs = listOf(front)
+            tabs = tabs.filter { File(it).isFile }
+            keepTabs()
+            (front?.takeIf { it in tabs } ?: tabs.firstOrNull())?.let { open(File(it)) }
         }
         editor?.checkDisk()
     }
 
     fun onStop() {
+        editor?.let { carets[it.note.file.path] = it.text.selection.start }
+        keepTabs()
         editor?.save()
+    }
+
+    /**
+     * The notes open as tabs, as on the desktop (src/tablist.h): in order,
+     * one of them in front. Each remembers where the caret was, and they
+     * come back on the next start.
+     */
+    var tabs by mutableStateOf(prefs.getString("tabs", "")!!.split('\n').filter { it.isNotEmpty() })
+        private set
+    private val carets = prefs.getString("carets", "")!!.split('\n').mapNotNull { line ->
+        line.substringBefore('\t').toIntOrNull()?.let { line.substringAfter('\t') to it }
+    }.toMap(mutableMapOf())
+
+    private fun keepTabs() {
+        carets.keys.retainAll(tabs.toSet())
+        prefs.edit()
+            .putString("tabs", tabs.joinToString("\n"))
+            .putString("carets", carets.entries.joinToString("\n") { "${it.value}\t${it.key}" })
+            .apply()
+    }
+
+    /** Brings a tab to the front. */
+    fun showTab(path: String) {
+        if (path != editor?.note?.file?.path) open(File(path))
+    }
+
+    /** Closes a tab; when it was in front, the one to its right (or left) takes its place. */
+    fun closeTab(path: String) {
+        val index = tabs.indexOf(path)
+        if (index < 0) return
+        if (path != editor?.note?.file?.path) {
+            tabs = tabs - path
+            keepTabs()
+            return
+        }
+        val next = tabs.getOrNull(index + 1) ?: tabs.getOrNull(index - 1)
+        close()
+        tabs = tabs.filterIndexed { i, _ -> i != index }
+        keepTabs()
+        next?.let { open(File(it)) }
+    }
+
+    /** Tabs on a note or folder that went: they close, and the one in front makes way for a neighbour. */
+    private fun dropTabs(gone: File) {
+        fun under(path: String) = path == gone.path || path.startsWith(gone.path + "/")
+        val front = editor?.note?.file?.path
+        if (front != null && under(front)) {
+            val index = tabs.indexOf(front)
+            val next = (tabs.drop(index + 1) + tabs.take(index).reversed()).firstOrNull { !under(it) }
+            close(save = false)
+            tabs = tabs.filterNot(::under)
+            keepTabs()
+            next?.let { open(File(it)) }
+        } else {
+            tabs = tabs.filterNot(::under)
+            keepTabs()
+        }
     }
 
     /** What links can name, refreshed with the tree: for the [[ picker and fainter missing links. */
@@ -132,18 +197,29 @@ class AlibiState(
         naming = Vault.Entry(folder, folder.name, 0, folder = true)
     }
 
+    /** A new note, in a tab of its own, as the desktop's + starts one. */
     fun newNote(folder: File? = null) = attempt {
         val file = vault.createNote(folder)
         folder?.let { expanded = expanded + vault.relativePath(it) }
         rescan()
-        open(file, fresh = true)
+        open(file, fresh = true, newTab = true)
     }
 
     fun rename(entry: Vault.Entry, name: String): Boolean {
         var done = false
         attempt {
             val target = vault.rename(entry.file, name)
-            editor?.let { if (it.note.file == entry.file) it.movedTo(target) }
+            // Tabs follow the note, or the notes in a folder.
+            fun follow(path: String) = when {
+                path == entry.file.path -> target.path
+                path.startsWith(entry.file.path + "/") -> target.path + path.removePrefix(entry.file.path)
+                else -> path
+            }
+            tabs = tabs.map(::follow)
+            carets.keys.toList().forEach { old -> follow(old).takeIf { it != old }?.let { carets[it] = carets.remove(old)!! } }
+            keepTabs()
+            editor?.let { val path = it.note.file.path
+                if (follow(path) != path) it.movedTo(File(follow(path))) }
             if (current == entry.file.path) {
                 current = target.path
                 prefs.edit().putString("current", target.path).apply()
@@ -155,26 +231,45 @@ class AlibiState(
     }
 
     fun trash(entry: Vault.Entry) = attempt {
-        editor?.let { val path = it.note.file.path
-            if (path == entry.file.path || path.startsWith(entry.file.path + "/")) close(save = false) }
+        editor?.save()
         vault.moveToTrash(entry.file)
+        dropTabs(entry.file)
         message = "${entry.name} moved to the trash"
         rescan()
     }
 
     /** Notes left by following a link, with the caret there, for Back. */
-    private val history = ArrayDeque<Pair<File, Int>>()
+    private val history = mutableStateListOf<Pair<File, Int>>()
     val canGoBack get() = history.isNotEmpty()
 
-    fun open(file: File, fresh: Boolean = false, caret: Int? = null, heading: String? = null, remember: Boolean = false) {
+    /**
+     * Opens a note: in its own tab when it has one, otherwise in place of
+     * the note in front (as picking from the list or following a link does on
+     * the desktop), or in a new tab after it when [newTab].
+     */
+    fun open(
+        file: File, fresh: Boolean = false, caret: Int? = null, heading: String? = null,
+        remember: Boolean = false, newTab: Boolean = false,
+    ) {
+        val front = editor?.note?.file?.path
         editor?.let {
-            if (remember) history.addLast(it.note.file to it.text.selection.start) else history.clear()
+            carets[it.note.file.path] = it.text.selection.start
+            if (remember) history.add(it.note.file to it.text.selection.start) else history.clear()
             close(keepHistory = true)
         }
+        val path = file.path
+        val index = tabs.indexOf(front)
+        tabs = when {
+            path in tabs -> tabs
+            index < 0 -> tabs + path
+            newTab -> tabs.toMutableList().apply { add(index + 1, path) }
+            else -> tabs.toMutableList().apply { set(index, path) }
+        }.filter { it == path || File(it).exists() } // a new note left empty went with its tab
+        keepTabs()
         attempt {
             val opened = Editor(NoteFile(file), fresh)
             editor = opened
-            caret?.let { opened.placeCaret(it) }
+            (caret ?: carets[path].takeIf { heading.isNullOrBlank() })?.let { opened.placeCaret(it) }
             heading?.takeIf { it.isNotBlank() }?.let {
                 if (!opened.goToHeading(it)) message = "There's no heading $it there."
             }
@@ -324,7 +419,21 @@ class AlibiState(
             text = TextFieldValue(joined, TextRange((newLineStart + column).coerceAtMost(newLineStart + settled.lines[newLine].length)))
         }
 
-        fun placeCaret(at: Int) { text = text.copy(selection = TextRange(at.coerceIn(0, text.text.length))) }
+        /** A bar key's change: the text and selection it gives, or nothing when it doesn't apply here. */
+        fun format(change: (Typing.State) -> Typing.State?) {
+            val s = text.selection
+            val result = change(Typing.State(text.text, s.min, s.max)) ?: return
+            text = TextFieldValue(result.text, TextRange(result.start, result.end))
+        }
+
+        fun placeCaret(at: Int) {
+            text = text.copy(selection = TextRange(at.coerceIn(0, text.text.length)))
+            reveal++
+        }
+
+        /** Asks the page to scroll the caret into view, after the caret moved there without typing. */
+        var reveal by mutableStateOf(0)
+            private set
 
         fun headings() = Outline.headings(text.text)
 
