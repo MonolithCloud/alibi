@@ -89,12 +89,8 @@ fun AlibiApp(state: AlibiState) {
     Scaffold(snackbarHost = { SnackbarHost(snackbar) }) { padding ->
         // The keyboard's inset already counts the navigation bar the Scaffold pads for.
         Box(Modifier.padding(padding).consumeWindowInsets(padding).fillMaxSize()) {
-            val editor = state.editor
-            when {
-                !state.hasAccess -> AccessScreen()
-                editor != null -> EditorScreen(state, editor)
-                else -> VaultScreen(state)
-            }
+            // The page is the app; the notes are in the panel on its left.
+            if (state.hasAccess) EditorScreen(state) else AccessScreen()
         }
     }
 }

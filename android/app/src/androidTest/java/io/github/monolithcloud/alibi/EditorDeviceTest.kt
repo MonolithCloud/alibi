@@ -25,6 +25,10 @@ import io.github.monolithcloud.alibi.ui.AlibiApp
 import io.github.monolithcloud.alibi.ui.AlibiState
 import io.github.monolithcloud.alibi.ui.AlibiTheme
 import androidx.compose.ui.test.assertIsFocused
+import androidx.compose.ui.test.swipeUp
+import androidx.compose.ui.test.swipeRight
+import androidx.compose.ui.test.swipeLeft
+import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotDisplayed
 import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.assertTextEquals
@@ -89,8 +93,18 @@ class EditorDeviceTest {
         File(shots, "$name.png").outputStream().use { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }
     }
 
+    /** Opens the notes' panel from the band, unless it is open already. */
+    private fun notes() {
+        if (visible("tree")) return
+        compose.onNodeWithContentDescription("Notes").performClick()
+        compose.waitUntil(3000) { visible("tree") }
+    }
+
+    /** A note picked from the notes' panel. */
     private fun open(name: String) {
+        notes()
         compose.onNodeWithText(name).performClick()
+        compose.waitUntil(3000) { !visible("tree") }
         compose.waitForIdle()
     }
 
@@ -170,10 +184,10 @@ class EditorDeviceTest {
         note("Projects/Ideas/Later.md", "later")
         note("Other.sync-conflict-20261210-201738-ABCD234.md", "theirs")
         compose.runOnUiThread { state.rescan() }
+        notes()
         compose.onNodeWithText("Projects").performClick()
         open("Other")
-        compose.runOnUiThread { state.close() }
-        compose.waitForIdle()
+        notes()
         shot("10-list")
         // Long-press: the desktop's menu.
         compose.onNodeWithText("Projects").performTouchInput { longClick() }
@@ -183,7 +197,7 @@ class EditorDeviceTest {
         compose.waitForIdle()
         shot("12-name-folder")
         compose.onNodeWithText("Rename", useUnmergedTree = true).assertExists()
-        compose.onNode(androidx.compose.ui.test.hasSetTextAction()).performTextReplacement("Archive")
+        compose.onNode(androidx.compose.ui.test.hasSetTextAction() and androidx.compose.ui.test.hasText("New folder")).performTextReplacement("Archive")
         compose.onNodeWithText("Rename").performClick()
         compose.waitForIdle()
         assertTrue(File(vault, "Projects/Archive").isDirectory)
@@ -255,8 +269,74 @@ class EditorDeviceTest {
         assertEquals(fresh, state.editor!!.note.file.path)
         compose.onNodeWithTag("tabs").performClick()
         compose.onNodeWithContentDescription("Close " + File(fresh).nameWithoutExtension).performClick()
-        compose.waitUntil(3000) { visible("tree") }
+        // With no tab left, the page stays, and says so.
+        compose.waitUntil(3000) { visible("no-note") }
         assertTrue(state.tabs.isEmpty())
+        shot("19b-no-note")
+    }
+
+    private fun path(name: String) = File(vault, name).path
+
+    @Test fun tabsAsOnTheDesktop() {
+        note("Long.md", "Some words.\n".repeat(80))
+        compose.runOnUiThread { state.rescan() }
+        open("Home")
+        // From the notes' menu: another note in a tab of its own, after the one in front.
+        notes()
+        compose.onNodeWithText("Long").performTouchInput { longClick() }
+        compose.onNodeWithText("Open in new tab").performClick()
+        compose.waitUntil(3000) { !visible("tree") }
+        notes()
+        compose.onNodeWithText("Other").performTouchInput { longClick() }
+        compose.onNodeWithText("Open in new tab").performClick()
+        compose.waitUntil(3000) { !visible("tree") }
+        assertEquals(listOf(path("Home.md"), path("Long.md"), path("Other.md")), state.tabs)
+
+        // A swipe along the band's name goes round the tabs, as Ctrl+Tab.
+        compose.onNodeWithTag("tabs").performTouchInput { swipeLeft() }
+        compose.waitForIdle()
+        assertEquals(path("Home.md"), state.editor!!.note.file.path)
+        compose.onNodeWithTag("tabs").performTouchInput { swipeRight() }
+        compose.waitForIdle()
+        assertEquals(path("Other.md"), state.editor!!.note.file.path)
+        compose.onNodeWithTag("tabs").performTouchInput { swipeRight() }
+        compose.waitForIdle()
+        assertEquals(path("Long.md"), state.editor!!.note.file.path)
+
+        // A tab comes back scrolled as it was left.
+        compose.onNodeWithTag("title").assertIsDisplayed()
+        compose.onNodeWithTag("page").performTouchInput { swipeUp() }
+        compose.waitForIdle()
+        compose.onNodeWithTag("title").assertIsNotDisplayed()
+        compose.onNodeWithTag("tabs").performTouchInput { swipeLeft() }
+        compose.waitForIdle()
+        compose.onNodeWithTag("tabs").performTouchInput { swipeRight() }
+        compose.waitForIdle()
+        assertEquals(path("Long.md"), state.editor!!.note.file.path)
+        compose.onNodeWithTag("title").assertIsNotDisplayed()
+
+        // Held and dragged down a row, a tab takes the next one's place.
+        compose.onNodeWithTag("tabs").performClick()
+        compose.waitUntil(3000) { visible("tab") }
+        val row = compose.onAllNodesWithTag("tab")[0].fetchSemanticsNode().size.height.toFloat()
+        compose.onAllNodesWithTag("tab")[0].performTouchInput {
+            down(center)
+            advanceEventTime(800)
+            repeat(10) { moveBy(androidx.compose.ui.geometry.Offset(0f, row * 1.1f / 10)) }
+            up()
+        }
+        compose.waitForIdle()
+        assertEquals(listOf(path("Long.md"), path("Home.md"), path("Other.md")), state.tabs)
+        shot("21-tabs-moved")
+
+        // Closed, and back again in a tab of its own.
+        compose.onNodeWithContentDescription("Close Other").performClick()
+        compose.waitForIdle()
+        assertEquals(listOf(path("Long.md"), path("Home.md")), state.tabs)
+        compose.onNodeWithText("Reopen closed note").performClick()
+        compose.waitForIdle()
+        assertEquals(path("Other.md"), state.editor!!.note.file.path)
+        assertTrue(path("Other.md") in state.tabs)
     }
 
     @Test fun writingPastTheBottom() {

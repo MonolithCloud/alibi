@@ -5,6 +5,11 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.zIndex
+import kotlin.math.abs
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.waitForUpOrCancellation
 import androidx.compose.foundation.layout.Arrangement
@@ -97,7 +102,8 @@ import java.io.File
  * panels slide in over the page as drawers.
  */
 @Composable
-internal fun EditorScreen(state: AlibiState, editor: AlibiState.Editor) {
+internal fun EditorScreen(state: AlibiState) {
+    val editor = state.editor
     val files = rememberDrawerState(DrawerValue.Closed)
     val outline = rememberDrawerState(DrawerValue.Closed)
     val scope = rememberCoroutineScope()
@@ -108,7 +114,7 @@ internal fun EditorScreen(state: AlibiState, editor: AlibiState.Editor) {
         when {
             files.isOpen -> scope.launch { files.close() }
             outline.isOpen -> scope.launch { outline.close() }
-            else -> { editor.commitTitle(); state.back() }
+            else -> { editor?.commitTitle(); state.back() }
         }
     }
     fun openPanel(drawer: DrawerState) {
@@ -146,11 +152,25 @@ internal fun EditorScreen(state: AlibiState, editor: AlibiState.Editor) {
                             IconButton("panel-right", "Outline") { openPanel(outline) }
                         }
                         Box(Modifier.fillMaxWidth().height(1.dp).background(lineColor()))
-                        key(editor) { Page(state, editor) }
+                        key(editor) {
+                            if (editor != null) Page(state, editor)
+                            else NoNote()
+                        }
                     }
                 }
             }
         }
+    }
+}
+
+/** With every tab closed: the page says how to get a note back. (A better start to come.) */
+@Composable
+private fun NoNote() {
+    Box(Modifier.fillMaxSize().padding(32.dp).testTag("no-note"), contentAlignment = Alignment.Center) {
+        Text(
+            "No note open. Pick one from the notes on the left, or start a new one.",
+            color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = LocalType.current.body,
+        )
     }
 }
 
@@ -175,19 +195,31 @@ private fun Panel(drawer: DrawerState, edge: Alignment, content: @Composable () 
 }
 
 /**
- * The open notes, as the desktop's tabs: the note in front named in the
- * band; tapped, the others to pick from, each with its close cross, and a
- * new note at the end as the tabs' + starts one.
+ * The open notes, as the desktop's tabs (src/NoteTabs.qml): the note in
+ * front named in the band, a swipe along it going to the next or previous
+ * tab (Ctrl+Tab). Tapped, the tabs in their order: tap one to bring it to
+ * the front, its cross to close it (a dot while its words aren't written
+ * yet), or hold and drag it to another place. Then a new note in a tab of
+ * its own, as the tabs' +, and the last closed back again (Ctrl+Shift+T).
  */
 @Composable
-private fun OpenNotes(state: AlibiState, editor: AlibiState.Editor) {
+private fun OpenNotes(state: AlibiState, editor: AlibiState.Editor?) {
     val colors = MaterialTheme.colorScheme
     val type = LocalType.current
     val chrome = LocalChrome.current
+    val density = LocalDensity.current
     var open by remember { mutableStateOf(false) }
+    val swipe = with(density) { 48.dp.toPx() }
     Box {
         Row(
             Modifier.clip(RoundedCornerShape(chrome.rowRadius.dp))
+                .pointerInput(Unit) {
+                    var travelled = 0f
+                    detectHorizontalDragGestures(
+                        onDragStart = { travelled = 0f },
+                        onDragEnd = { if (abs(travelled) > swipe) state.cycleTab(if (travelled < 0) 1 else -1) },
+                    ) { _, dx -> travelled += dx }
+                }
                 .clickable { open = true }
                 .semantics { contentDescription = "Open notes" }
                 .testTag("tabs")
@@ -196,49 +228,92 @@ private fun OpenNotes(state: AlibiState, editor: AlibiState.Editor) {
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             Text(
-                editor.title.ifBlank { "Untitled" }, Modifier.widthIn(max = 220.dp),
-                color = colors.onSurface, fontSize = type.row, fontWeight = FontWeight.Bold,
+                editor?.title?.ifBlank { "Untitled" } ?: "No note open", Modifier.widthIn(max = 220.dp),
+                color = if (editor != null) colors.onSurface else colors.onSurfaceVariant,
+                fontSize = type.row, fontWeight = FontWeight.Bold,
                 maxLines = 1, overflow = TextOverflow.Ellipsis,
             )
             if (state.tabs.size > 1) Text("${state.tabs.size}", color = colors.onSurfaceVariant, fontSize = type.small)
             Glyph("down", colors.onSurfaceVariant, size = 14.dp)
         }
         FolioMenu(expanded = open, onDismiss = { open = false }) {
-            Column(Modifier.widthIn(min = 240.dp, max = 320.dp)) {
+            Column(Modifier.widthIn(min = 260.dp, max = 320.dp)) {
+                val rowHeight = 52.dp
+                val rowPx = with(density) { rowHeight.toPx() }
+                var dragged by remember { mutableStateOf<String?>(null) }
+                var offset by remember { mutableStateOf(0f) }
                 state.tabs.forEach { path ->
-                    val front = path == editor.note.file.path
-                    val file = File(path)
-                    Row(
-                        Modifier.fillMaxWidth().height(52.dp)
-                            .clickable { open = false; state.showTab(path) }
-                            .testTag("tab"),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        // The note in front over the accent line, as on the desktop; the rest quieter.
-                        Box(Modifier.width(3.dp).fillMaxHeight().padding(vertical = 10.dp)
-                            .background(if (front) colors.primary else Color.Transparent))
-                        Column(Modifier.weight(1f).padding(start = 13.dp)) {
-                            Text(
-                                if (front) editor.title.ifBlank { "Untitled" } else file.nameWithoutExtension,
-                                color = if (front) colors.onSurface else colors.onSurfaceVariant,
-                                fontSize = type.row, fontWeight = if (front) FontWeight.Bold else FontWeight.Normal,
-                                maxLines = 1, overflow = TextOverflow.Ellipsis,
-                            )
-                            val folder = file.parentFile?.let { state.vault.relativePath(it) }.orEmpty()
-                            if (folder.isNotEmpty()) Text(folder, color = colors.onSurfaceVariant, fontSize = type.small, maxLines = 1)
+                    key(path) {
+                        val front = path == editor?.note?.file?.path
+                        val file = File(path)
+                        val lifted = dragged == path
+                        Row(
+                            Modifier.fillMaxWidth().height(rowHeight)
+                                .zIndex(if (lifted) 1f else 0f)
+                                .graphicsLayer { translationY = if (lifted) offset else 0f }
+                                .background(if (lifted) colors.primary.copy(alpha = 0.18f) else Color.Transparent)
+                                .pointerInput(path) {
+                                    // Held, the tab lifts; dragged past half a neighbour, it takes that place.
+                                    detectDragGesturesAfterLongPress(
+                                        onDragStart = { dragged = path; offset = 0f },
+                                        onDragEnd = { dragged = null; offset = 0f },
+                                        onDragCancel = { dragged = null; offset = 0f },
+                                    ) { change, amount ->
+                                        change.consume()
+                                        offset += amount.y
+                                        val index = state.tabs.indexOf(path)
+                                        if (offset > rowPx / 2 && index < state.tabs.lastIndex) {
+                                            state.moveTab(index, index + 1); offset -= rowPx
+                                        } else if (offset < -rowPx / 2 && index > 0) {
+                                            state.moveTab(index, index - 1); offset += rowPx
+                                        }
+                                    }
+                                }
+                                .clickable { open = false; state.showTab(path) }
+                                .testTag("tab"),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            // The note in front over the accent line, as on the desktop; the rest quieter.
+                            Box(Modifier.width(3.dp).fillMaxHeight().padding(vertical = 10.dp)
+                                .background(if (front) colors.primary else Color.Transparent))
+                            Column(Modifier.weight(1f).padding(start = 13.dp)) {
+                                Text(
+                                    if (front) editor!!.title.ifBlank { "Untitled" } else file.nameWithoutExtension,
+                                    color = if (front) colors.onSurface else colors.onSurfaceVariant,
+                                    fontSize = type.row, fontWeight = if (front) FontWeight.Bold else FontWeight.Normal,
+                                    maxLines = 1, overflow = TextOverflow.Ellipsis,
+                                )
+                                val folder = file.parentFile?.let { state.vault.relativePath(it) }.orEmpty()
+                                if (folder.isNotEmpty()) Text(folder, color = colors.onSurfaceVariant, fontSize = type.small, maxLines = 1)
+                            }
+                            val unsaved = front && editor!!.modified
+                            Box(
+                                Modifier.size(48.dp).clickable { state.closeTab(path) }
+                                    .semantics { contentDescription = "Close ${file.nameWithoutExtension}" },
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                if (unsaved) Box(Modifier.size(8.dp).clip(RoundedCornerShape(4.dp)).background(colors.onSurfaceVariant))
+                                else Glyph("close", colors.onSurfaceVariant, size = 16.dp)
+                            }
                         }
-                        Box(
-                            Modifier.size(48.dp).clickable { state.closeTab(path); if (state.tabs.isEmpty()) open = false }
-                                .semantics { contentDescription = "Close ${file.nameWithoutExtension}" },
-                            contentAlignment = Alignment.Center,
-                        ) { Glyph("close", colors.onSurfaceVariant, size = 16.dp) }
                     }
                 }
-                Box(Modifier.fillMaxWidth().padding(vertical = 4.dp).height(1.dp).background(lineColor()))
+                if (state.tabs.isNotEmpty()) Box(Modifier.fillMaxWidth().padding(vertical = 4.dp).height(1.dp).background(lineColor()))
                 DropdownMenuItem(
                     text = { Text("New note", fontSize = type.button, color = colors.onSurface) },
                     leadingIcon = { Glyph("note-new", colors.onSurfaceVariant, size = 18.dp) },
                     onClick = { open = false; state.newNote() },
+                )
+                DropdownMenuItem(
+                    text = {
+                        Text(
+                            "Reopen closed note", fontSize = type.button,
+                            color = if (state.canReopen) colors.onSurface else colors.onSurface.copy(alpha = 0.35f),
+                        )
+                    },
+                    leadingIcon = { Glyph("back", colors.onSurfaceVariant, size = 18.dp) },
+                    enabled = state.canReopen,
+                    onClick = { open = false; state.reopenClosed() },
                 )
             }
         }
@@ -250,12 +325,13 @@ private fun OpenNotes(state: AlibiState, editor: AlibiState.Editor) {
  * under the ones before it, the one the caret is under in the accent's wash.
  */
 @Composable
-private fun OutlinePanel(editor: AlibiState.Editor, onChosen: () -> Unit) {
+private fun OutlinePanel(editor: AlibiState.Editor?, onChosen: () -> Unit) {
     val colors = MaterialTheme.colorScheme
     val chrome = LocalChrome.current
     val type = LocalType.current
-    val headings = remember(editor.text.text) { Outline.headings(editor.text.text) }
-    val caret = editor.text.selection.start
+    val words = editor?.text?.text.orEmpty()
+    val headings = remember(words) { Outline.headings(words) }
+    val caret = editor?.text?.selection?.start ?: 0
     val currentIndex = headings.indexOfLast { it.position <= caret }
     val depths = remember(headings) {
         val stack = ArrayDeque<Int>()
@@ -281,7 +357,7 @@ private fun OutlinePanel(editor: AlibiState.Editor, onChosen: () -> Unit) {
                         Modifier.fillMaxWidth().height(48.dp)
                             .clip(RoundedCornerShape(chrome.rowRadius.dp))
                             .background(if (lit) colors.primary.copy(alpha = 0.18f) else Color.Transparent)
-                            .clickable { editor.placeCaret(heading.textStart); onChosen() }
+                            .clickable { editor?.placeCaret(heading.textStart); onChosen() }
                             .padding(start = (14 + depths[i] * 16).dp, end = 12.dp)
                             .wrapContentHeight(Alignment.CenterVertically),
                         color = if (lit) colors.primary else colors.onSurface,
@@ -336,7 +412,9 @@ private fun Page(state: AlibiState, editor: AlibiState.Editor) {
         }
     }
 
-    val scroll = rememberScrollState()
+    // The tab's scroll, kept with it.
+    val scroll = rememberScrollState(editor.scroll)
+    LaunchedEffect(scroll) { snapshotFlow { scroll.value }.collect { editor.scroll = it } }
     var pageTop by remember { mutableIntStateOf(0) }
     var pageWidth by remember { mutableIntStateOf(0) }
     var viewport by remember { mutableIntStateOf(0) }

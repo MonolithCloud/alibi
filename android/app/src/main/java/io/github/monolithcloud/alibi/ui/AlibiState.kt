@@ -70,7 +70,7 @@ class AlibiState(
     }
 
     fun onStop() {
-        editor?.let { carets[it.note.file.path] = it.text.selection.start }
+        editor?.let(::keepPlace)
         keepTabs()
         editor?.save()
     }
@@ -82,16 +82,52 @@ class AlibiState(
      */
     var tabs by mutableStateOf(prefs.getString("tabs", "")!!.split('\n').filter { it.isNotEmpty() })
         private set
-    private val carets = prefs.getString("carets", "")!!.split('\n').mapNotNull { line ->
+    private fun places(key: String) = prefs.getString(key, "")!!.split('\n').mapNotNull { line ->
         line.substringBefore('\t').toIntOrNull()?.let { line.substringAfter('\t') to it }
     }.toMap(mutableMapOf())
+    /** Where the writer was in each tab: the caret, and how far the page was scrolled. */
+    private val carets = places("carets")
+    private val scrolls = places("scrolls")
+
+    private fun keepPlace(editor: Editor) {
+        carets[editor.note.file.path] = editor.text.selection.start
+        scrolls[editor.note.file.path] = editor.scroll
+    }
 
     private fun keepTabs() {
         carets.keys.retainAll(tabs.toSet())
+        scrolls.keys.retainAll(tabs.toSet())
+        fun lines(map: Map<String, Int>) = map.entries.joinToString("\n") { "${it.value}\t${it.key}" }
         prefs.edit()
             .putString("tabs", tabs.joinToString("\n"))
-            .putString("carets", carets.entries.joinToString("\n") { "${it.value}\t${it.key}" })
+            .putString("carets", lines(carets))
+            .putString("scrolls", lines(scrolls))
             .apply()
+    }
+
+    /** Tabs closed, the last closed last, for bringing back as the desktop's Ctrl+Shift+T does. */
+    private val closed = mutableStateListOf<String>()
+    val canReopen get() = closed.isNotEmpty()
+
+    fun reopenClosed() {
+        while (closed.isNotEmpty()) {
+            val path = closed.removeAt(closed.lastIndex)
+            if (File(path).isFile && path !in tabs) { open(File(path), newTab = true); return }
+        }
+    }
+
+    /** A tab dragged to another place in the list; the note in front stays in front. */
+    fun moveTab(from: Int, to: Int) {
+        if (from !in tabs.indices || to !in tabs.indices || from == to) return
+        tabs = tabs.toMutableList().apply { add(to, removeAt(from)) }
+        keepTabs()
+    }
+
+    /** The next tab (or, back, the one before), round the end, as Ctrl+Tab on the desktop. */
+    fun cycleTab(step: Int) {
+        val front = tabs.indexOf(editor?.note?.file?.path)
+        if (tabs.size < 2 || front < 0) return
+        showTab(tabs[(front + step).mod(tabs.size)])
     }
 
     /** Brings a tab to the front. */
@@ -103,6 +139,8 @@ class AlibiState(
     fun closeTab(path: String) {
         val index = tabs.indexOf(path)
         if (index < 0) return
+        closed.remove(path)
+        closed.add(path)
         if (path != editor?.note?.file?.path) {
             tabs = tabs - path
             keepTabs()
@@ -253,7 +291,7 @@ class AlibiState(
     ) {
         val front = editor?.note?.file?.path
         editor?.let {
-            carets[it.note.file.path] = it.text.selection.start
+            keepPlace(it)
             if (remember) history.add(it.note.file to it.text.selection.start) else history.clear()
             close(keepHistory = true)
         }
@@ -268,8 +306,14 @@ class AlibiState(
         keepTabs()
         attempt {
             val opened = Editor(NoteFile(file), fresh)
+            // A tab coming back shows where it was left, caret and scroll; anything else, where it was asked to.
+            val back = caret == null && heading.isNullOrBlank()
+            if (back) scrolls[path]?.let { opened.scroll = it }
+            when {
+                caret != null -> opened.placeCaret(caret)
+                back -> carets[path]?.let { opened.placeCaret(it, reveal = scrolls[path] == null) }
+            }
             editor = opened
-            (caret ?: carets[path].takeIf { heading.isNullOrBlank() })?.let { opened.placeCaret(it) }
             heading?.takeIf { it.isNotBlank() }?.let {
                 if (!opened.goToHeading(it)) message = "There's no heading $it there."
             }
@@ -347,7 +391,9 @@ class AlibiState(
             private set
         val conflictOf: String? get() = Vault.conflictOriginal(note.file.name)
 
-        val modified get() = text.text != note.known
+        // Read by the modified flag, so the band's dot goes when the words are written.
+        private var writes by mutableStateOf(0)
+        val modified get() = writes.let { text.text != note.known }
 
         /** When the page was last tapped: a tap on a todo's box ticks it, on a link follows it. */
         var tappedAt = 0L
@@ -426,10 +472,13 @@ class AlibiState(
             text = TextFieldValue(result.text, TextRange(result.start, result.end))
         }
 
-        fun placeCaret(at: Int) {
+        fun placeCaret(at: Int, reveal: Boolean = true) {
             text = text.copy(selection = TextRange(at.coerceIn(0, text.text.length)))
-            reveal++
+            if (reveal) this.reveal++
         }
+
+        /** How far the page is scrolled, kept with the tab. */
+        var scroll = 0
 
         /** Asks the page to scroll the caret into view, after the caret moved there without typing. */
         var reveal by mutableStateOf(0)
@@ -458,7 +507,7 @@ class AlibiState(
             if (problem != null || !modified) return
             try {
                 when (val disk = note.save(text.text)) {
-                    NoteFile.Disk.Same -> {}
+                    NoteFile.Disk.Same -> writes++
                     else -> problem = disk
                 }
             } catch (e: IOException) { message = e.message }
@@ -475,6 +524,7 @@ class AlibiState(
 
         private fun take(fresh: String) {
             note.accept(fresh)
+            writes++
             val caret = text.selection.start.coerceAtMost(fresh.length)
             text = TextFieldValue(fresh, TextRange(caret))
             problem = null
@@ -493,6 +543,7 @@ class AlibiState(
                 else -> {}
             }
             note.save(text.text, force = true)
+            writes++
             problem = null
             rescan()
         }

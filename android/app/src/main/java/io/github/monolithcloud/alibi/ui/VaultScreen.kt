@@ -79,6 +79,7 @@ fun VaultScreen(state: AlibiState) {
                     open = entry.file.path == state.current,
                     onOpen = { if (entry.folder) state.toggle(entry) else state.open(entry.file) },
                     onNewNote = { state.newNote(entry.file) },
+                    onOpenInNewTab = { state.open(entry.file, newTab = true) },
                     onNewFolder = { state.newFolder(entry.file) },
                     onRename = { renaming = entry },
                     onTrash = { trashing = entry },
@@ -114,6 +115,7 @@ private fun EntryRow(
     onOpen: () -> Unit,
     onNewNote: () -> Unit,
     onNewFolder: () -> Unit,
+    onOpenInNewTab: () -> Unit,
     onRename: () -> Unit,
     onTrash: () -> Unit,
 ) {
@@ -161,6 +163,9 @@ private fun EntryRow(
             if (entry.folder) {
                 FolioMenuItem("New note") { menu = false; onNewNote() }
                 FolioMenuItem("New folder") { menu = false; onNewFolder() }
+                Box(Modifier.fillMaxWidth().padding(vertical = 4.dp).height(1.dp).background(lineColor()))
+            } else {
+                FolioMenuItem("Open in new tab") { menu = false; onOpenInNewTab() }
                 Box(Modifier.fillMaxWidth().padding(vertical = 4.dp).height(1.dp).background(lineColor()))
             }
             FolioMenuItem("Rename") { menu = false; onRename() }
