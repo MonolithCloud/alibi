@@ -25,6 +25,7 @@ import io.github.monolithcloud.alibi.ui.AlibiApp
 import io.github.monolithcloud.alibi.ui.AlibiState
 import io.github.monolithcloud.alibi.ui.AlibiTheme
 import androidx.compose.ui.test.assertIsFocused
+import androidx.compose.ui.test.swipe
 import androidx.compose.ui.test.swipeUp
 import androidx.compose.ui.test.swipeRight
 import androidx.compose.ui.test.swipeLeft
@@ -337,6 +338,23 @@ class EditorDeviceTest {
         compose.waitForIdle()
         assertEquals(path("Other.md"), state.editor!!.note.file.path)
         assertTrue(path("Other.md") in state.tabs)
+    }
+
+    @Test fun edgeSwipesOpenThePanels() {
+        open("Home")
+        // Sideways in the middle of the page: nothing opens.
+        page.performTouchInput { swipe(Offset(width * 0.3f, height * 0.3f), Offset(width * 0.8f, height * 0.3f)) }
+        compose.waitForIdle()
+        assertTrue(!visible("tree") && !visible("outline"))
+        // From the left edge inwards: the notes.
+        page.performTouchInput { swipe(Offset(2f, height * 0.3f), Offset(width * 0.6f, height * 0.3f)) }
+        compose.waitUntil(3000) { visible("tree") }
+        compose.onNodeWithText("Other").performClick()
+        compose.waitUntil(3000) { !visible("tree") }
+        // From the right edge inwards: the outline.
+        page.performTouchInput { swipe(Offset(width - 2f, height * 0.3f), Offset(width * 0.4f, height * 0.3f)) }
+        compose.waitUntil(3000) { visible("outline") }
+        shot("22-edge-outline")
     }
 
     @Test fun writingPastTheBottom() {

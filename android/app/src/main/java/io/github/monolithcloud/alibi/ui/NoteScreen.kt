@@ -142,7 +142,10 @@ internal fun EditorScreen(state: AlibiState) {
                 },
             ) {
                 CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
-                    Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surface)) {
+                    Column(
+                        Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surface)
+                            .edgeSwipes(onLeft = { openPanel(files) }, onRight = { openPanel(outline) }),
+                    ) {
                         Row(
                             Modifier.fillMaxWidth().height(56.dp).padding(horizontal = 6.dp),
                             verticalAlignment = Alignment.CenterVertically,
@@ -159,6 +162,42 @@ internal fun EditorScreen(state: AlibiState) {
                     }
                 }
             }
+        }
+    }
+}
+
+/**
+ * A drag that starts at the screen's left or right edge and goes inwards
+ * opens that side's panel. It only watches, so taps, scrolls and selections
+ * elsewhere on the page go where they went; one from the edge it takes.
+ */
+private fun Modifier.edgeSwipes(onLeft: () -> Unit, onRight: () -> Unit) = pointerInput(Unit) {
+    val edge = 24.dp.toPx()
+    val enough = 32.dp.toPx()
+    awaitEachGesture {
+        val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+        val side = when {
+            down.position.x < edge -> -1
+            down.position.x > size.width - edge -> 1
+            else -> return@awaitEachGesture
+        }
+        while (true) {
+            val change = awaitPointerEvent(PointerEventPass.Initial).changes.firstOrNull { it.id == down.id } ?: break
+            if (!change.pressed) break
+            val moved = change.position - down.position
+            // Mostly up or down: a scroll, left to the page.
+            if (abs(moved.y) > viewConfiguration.touchSlop && abs(moved.y) > abs(moved.x)) break
+            if (-side * moved.x > enough) {
+                change.consume()
+                if (side < 0) onLeft() else onRight()
+                // The rest of this drag is the panel's.
+                do {
+                    val rest = awaitPointerEvent(PointerEventPass.Initial)
+                    rest.changes.forEach { it.consume() }
+                } while (rest.changes.any { it.pressed })
+                break
+            }
+            if (abs(moved.x) > viewConfiguration.touchSlop) change.consume()
         }
     }
 }
