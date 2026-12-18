@@ -30,7 +30,8 @@ fun AlibiTheme(palette: Palette? = null, content: @Composable () -> Unit) {
     }
     val chrome = Chrome(
         rounding = palette?.rounding ?: 8,
-        warning = palette?.yellow ?: Color(0xFFE0AF68),
+        // Without the desktop's theme: a yellow that reads on the page, dark or light.
+        warning = palette?.yellow ?: if (dark) Color(0xFFE0AF68) else Color(0xFF8A5A00),
     )
     val type = remember(context) { AlibiType(context.assets) }
     CompositionLocalProvider(LocalChrome provides chrome, LocalType provides type) {
