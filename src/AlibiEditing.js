@@ -276,3 +276,154 @@ function rankByName(entries, typed, limit) {
     });
     return scored.slice(0, limit).map(function(item) { return item.entry; });
 }
+
+// The page's right-click menu: a line taken apart into its indent, quote
+// markers ("> "), heading level, list marker, todo box (" ", "x" or "" for
+// none), the indent between quote and marker, and its text.
+function lineParts(line) {
+    var match = line.match(/^(\s*)((?:>[ \t]?)*)(.*)$/);
+    var parts = { indent: match[1], quote: match[2], heading: 0, inner: "", marker: "", box: "", body: match[3] };
+    var heading = parts.body.match(headingPattern);
+    if (heading) {
+        parts.heading = heading[2].length;
+        parts.body = heading[3];
+    }
+    var todo = parts.body.match(todoPattern);
+    var item = parts.body.match(itemPattern);
+    if (todo) {
+        parts.inner = todo[1];
+        parts.marker = todo[2];
+        parts.box = todo[4];
+        parts.body = todo[5].replace(/^[ \t]/, "");
+    } else if (item) {
+        parts.inner = item[1];
+        parts.marker = item[2];
+        parts.body = item[4];
+    }
+    return parts;
+}
+
+// What the menu ticks for a line: its heading level (0 for none), its list
+// ("bullet", "numbered", "todo" or ""), and whether it is quoted.
+function lineKind(line) {
+    var parts = lineParts(line);
+    return { heading: parts.heading, list: listKind(parts), quote: parts.quote !== "" };
+}
+
+function listKind(parts) {
+    return parts.box !== "" ? "todo"
+         : parts.marker === "" ? ""
+         : /^\d/.test(parts.marker) ? "numbered" : "bullet";
+}
+
+// "Turn line into" in the menu: the lines become kind ("paragraph",
+// "bullet", "numbered", "todo" or "quote"). Lines that all are that kind
+// already lose it again: a list becomes plain lines, a todo list a list
+// without boxes, a quote unquoted. Headings give way to a list; a
+// paragraph is plain text, no marker of any kind left. Blank lines between
+// others stay blank, and a lone blank line starts the kind.
+function turnLines(lines, kind) {
+    var parts = lines.map(lineParts);
+    var filled = parts.filter(function(part, i) { return lines[i].trim() !== ""; });
+    var undo = kind !== "paragraph" && filled.length > 0 && filled.every(function(part) {
+        return kind === "quote" ? part.quote !== "" : listKind(part) === kind;
+    });
+    // Numbers count up at each depth on its own, in the style ("1." or
+    // "1)") of the first numbered line.
+    var numbers = {};
+    var styled = filled.filter(function(part) { return listKind(part) !== "bullet" && /^\d/.test(part.marker); })[0];
+    var close = styled ? styled.marker.slice(-1) : ".";
+    return lines.map(function(line, i) {
+        if (line.trim() === "" && filled.length > 0)
+            return line;
+        var part = parts[i];
+        if (kind === "paragraph")
+            return part.body;
+        if (kind === "quote")
+            return undo ? line.replace(/^(\s*)>[ \t]?/, "$1") : part.quote !== "" ? line : "> " + line;
+        var lead = part.indent + part.quote + part.inner;
+        if (undo)
+            return kind === "todo" ? lead + part.marker + " " + part.body : lead + part.body;
+        if (kind === "bullet")
+            return lead + (/^[-+*]$/.test(part.marker) ? part.marker : "-") + " " + part.body;
+        if (kind === "numbered") {
+            numbers[lead] = (numbers[lead] || 0) + 1;
+            return lead + numbers[lead] + close + " " + part.body;
+        }
+        return lead + (part.marker || "-") + " [" + (part.box || " ") + "] " + part.body;
+    });
+}
+
+// The fenced code block (``` or ~~~) that line index is part of, fences
+// included: the lines of its fences ({open, close}, close === lines.length
+// when the note ends first), or null.
+function fenceAround(lines, index) {
+    var open = -1, marker = "";
+    for (var i = 0; i < lines.length; ++i) {
+        var fence = lines[i].match(/^ {0,3}(`{3,}|~{3,})/);
+        if (open < 0) {
+            if (i > index || (!fence && i === index))
+                return null;
+            if (fence && !(fence[1].charAt(0) === "`" && lines[i].indexOf("`", fence[0].length) >= 0)) {
+                open = i;
+                marker = fence[1];
+            }
+        } else if (fence && fence[1].charAt(0) === marker.charAt(0) && fence[1].length >= marker.length
+                   && lines[i].slice(fence[0].length).trim() === "") {
+            if (index <= i)
+                return { open: open, close: i };
+            open = -1;
+        }
+    }
+    return open >= 0 ? { open: open, close: lines.length } : null;
+}
+
+// "Code block" in the menu: lines first to last go into a fenced block, or
+// out of the one they are in. Returns the note's lines after, and where the
+// code now starts and ends (line indexes).
+function toggleCodeBlock(lines, first, last) {
+    var fence = fenceAround(lines, first);
+    if (fence) {
+        var inside = lines.slice(fence.open + 1, fence.close);
+        var after = lines.slice(0, fence.open).concat(inside, lines.slice(fence.close + 1));
+        // An empty block leaves the caret on the line it stood on.
+        var first = Math.max(0, Math.min(fence.open, after.length - 1));
+        return { lines: after, first: first, last: first + Math.max(0, inside.length - 1) };
+    }
+    return {
+        lines: lines.slice(0, first).concat(["```"], lines.slice(first, last + 1), ["```"], lines.slice(last + 1)),
+        first: first + 1,
+        last: last + 1
+    };
+}
+
+// The `code` span the caret (column) is in or against on a line, as the
+// toggles take a span: start and end with the backticks, contentStart and
+// contentEnd without, textEnd = contentEnd. A run of backticks closes only
+// with a run as long. null when the caret is in none.
+function codeSpanAt(line, column) {
+    for (var at = line.indexOf("`"); at >= 0;) {
+        var size = 1;
+        while (line.charAt(at + size) === "`")
+            ++size;
+        var close = -1;
+        for (var next = line.indexOf("`", at + size); next >= 0;) {
+            var run = 1;
+            while (line.charAt(next + run) === "`")
+                ++run;
+            if (run === size) {
+                close = next;
+                break;
+            }
+            next = line.indexOf("`", next + run);
+        }
+        if (close < 0) {
+            at = line.indexOf("`", at + size);
+            continue;
+        }
+        if (column >= at && column <= close + size)
+            return { start: at, end: close + size, contentStart: at + size, contentEnd: close, textEnd: close };
+        at = line.indexOf("`", close + size);
+    }
+    return null;
+}

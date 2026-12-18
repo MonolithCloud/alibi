@@ -175,5 +175,18 @@
   "%1 isn't there.": "%1 isn't there.",
   "%1 (a new note)": "%1 (a new note)",
   "A note can't be named %1.": "A note can't be named %1.",
-  "Could not create the note %1.": "Could not create the note %1."
+  "Could not create the note %1.": "Could not create the note %1.",
+  "Cut": "Cut",
+  "Copy": "Copy",
+  "Paste": "Paste",
+  "Code": "Code",
+  "Link…": "Link…",
+  "Link to a note…": "Link to a note…",
+  "Bullet list": "Bullet list",
+  "Numbered list": "Numbered list",
+  "Todo": "Todo",
+  "Quote": "Quote",
+  "Code block": "Code block",
+  "Move ticked todos to the end of their list": "Move ticked todos to the end of their list",
+  "Move Between Notes, Page and Outline": "Move Between Notes, Page and Outline"
 }

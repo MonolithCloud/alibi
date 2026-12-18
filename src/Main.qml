@@ -47,6 +47,9 @@ ApplicationWindow {
     // in the tests), and the sidebar that shows it on the left.
     readonly property var vaultRef: typeof vault !== "undefined" ? vault : null
     property bool sidebarOpen: true
+    // Alibi: whether a ticked todo moves to the end of its list (and an
+    // unticked one back up). Off unless chosen in Settings.
+    property bool settleTodos: false
     // The chrome follows the desktop's text size, as Folio does; the page's
     // own zoom (Ctrl+= and Ctrl+-) leaves it be.
     function chromeSize(pixels) {
@@ -121,6 +124,7 @@ ApplicationWindow {
     }
 
     function toggleOutline() {
+        outlineVisiting = false;
         if (outlineFits)
             outlineOpen = !outlineOpen;
         else
@@ -128,6 +132,7 @@ ApplicationWindow {
     }
 
     function toggleSidebar() {
+        sidebarVisiting = false;
         sidebarOpen = !sidebarOpen;
         if (!sidebarOpen)
             editor.forceActiveFocus();
@@ -323,6 +328,17 @@ ApplicationWindow {
     // step. A lone line keeps the caret where it was in the text; several
     // stay selected. Blank lines in a selection are left alone.
     function rewriteLines(rewrite) {
+        rewriteBlock(function(lines) {
+            var single = lines.length === 1;
+            return lines.map(function(line) {
+                return !single && line.trim() === "" ? line : rewrite(line);
+            });
+        });
+    }
+
+    // The same with all the lines at once (transform takes the lines and
+    // gives them back changed), for changes that look at all of them.
+    function rewriteBlock(transform) {
         var text = backend.documentText();
         var start = editor.selectionStart > 0 ? text.lastIndexOf("\n", editor.selectionStart - 1) + 1 : 0;
         var end = text.indexOf("\n", Math.max(start, editor.selectionEnd - 1));
@@ -330,10 +346,7 @@ ApplicationWindow {
             end = text.length;
         var lines = text.slice(start, end).split("\n");
         var single = lines.length === 1;
-        var changed = lines.map(function(line) {
-            return !single && line.trim() === "" ? line : rewrite(line);
-        });
-        var replacement = changed.join("\n");
+        var replacement = transform(lines).join("\n");
         if (replacement === text.slice(start, end))
             return;
         var caret = editor.cursorPosition;
@@ -408,7 +421,7 @@ ApplicationWindow {
         var caretLine = lineIndexAt(text, editor.cursorPosition);
         var column = editor.cursorPosition - lineStartIn(lines, caretLine);
         var settle = [];
-        for (var i = 0; i < lines.length; ++i) {
+        for (var i = 0; win.settleTodos && i < lines.length; ++i) {
             var before = AlibiEditing.todoState(lines[i]);
             if (changed[i] !== lines[i] && before !== "" && AlibiEditing.todoState(changed[i]) !== before)
                 settle.push(i);
@@ -430,6 +443,134 @@ ApplicationWindow {
 
     function setHeading(level) {
         rewriteLines(function(line) { return AlibiEditing.setHeading(line, level); });
+    }
+
+    // Alibi: where the keyboard is: "notes", "outline" or "page".
+    function keyboardArea() {
+        var sidebar = sidebarLoader.item;
+        for (var item = win.activeFocusItem; item; item = item.parent) {
+            if (sidebar && item === sidebar)
+                return "notes";
+            if (item === outlineDock)
+                return "outline";
+        }
+        return "page";
+    }
+
+    // Panels opened only for a visit from the keyboard, closed again when
+    // the page has it back.
+    property bool sidebarVisiting: false
+    property bool outlineVisiting: false
+
+    function stepArea(direction) {
+        var area = keyboardArea();
+        if (area === (direction < 0 ? "outline" : "notes")) {
+            backToPage();
+        } else if (area === "page" && direction < 0 && vaultRef) {
+            if (!sidebarOpen) {
+                sidebarVisiting = true;
+                sidebarOpen = true;
+            }
+            (sidebarLoader.item as VaultSidebar).focusTree();
+        } else if (area === "page" && direction > 0 && outlineAvailable) {
+            if (outlineFits && !outlineOpen) {
+                outlineVisiting = true;
+                outlineOpen = true;
+            } else if (!outlineFits) {
+                outlineDrawerOpen = true;
+            }
+            outlineDock.focusList();
+        }
+    }
+
+    // The keyboard back on the page, and the caret in view, however the
+    // page was scrolled with the mouse in the meantime. Once the panels have
+    // settled, as one closing for the visit moves the text.
+    function backToPage() {
+        editor.forceActiveFocus();
+        Qt.callLater(editorFlick.ensureCursorVisible);
+    }
+
+    function endVisits() {
+        if (sidebarVisiting)
+            sidebarOpen = false;
+        if (outlineVisiting)
+            outlineOpen = false;
+        if (outlineDrawer)
+            outlineDrawerOpen = false;
+        sidebarVisiting = false;
+        outlineVisiting = false;
+    }
+
+    // Alibi: the page's menu, "Turn line into": the lines become a list,
+    // todos, a quote or plain paragraphs (AlibiEditing.turnLines).
+    function turnLines(kind) {
+        rewriteBlock(function(lines) { return AlibiEditing.turnLines(lines, kind); });
+    }
+
+    // Alibi: the selected lines (or the caret's) go into a fenced code
+    // block, or out of the one they are in. The caret stays on its text.
+    function toggleCodeBlock() {
+        var text = backend.documentText();
+        var lines = text.split("\n");
+        var first = lineIndexAt(text, editor.selectionStart);
+        var last = lineIndexAt(text, Math.max(editor.selectionStart, editor.selectionEnd - 1));
+        var caretLine = lineIndexAt(text, editor.cursorPosition);
+        var column = editor.cursorPosition - lineStartIn(lines, caretLine);
+        var selected = editor.selectionStart !== editor.selectionEnd;
+        var result = AlibiEditing.toggleCodeBlock(lines, first, last);
+        editor.forceActiveFocus();
+        if (!replaceLines(lines, result.lines))
+            return;
+        var after = result.lines;
+        if (selected) {
+            editor.select(lineStartIn(after, result.first),
+                          lineStartIn(after, result.last) + after[result.last].length);
+            return;
+        }
+        var line = caretLine + (after.length > lines.length ? 1 : -1);
+        line = Math.max(result.first, Math.min(result.last, line));
+        editor.cursorPosition = lineStartIn(after, line) + Math.min(column, after[line].length);
+    }
+
+    // Alibi: the `code` span at the caret, in document positions as
+    // Backend::emphasisSpanAt gives the others; {} for none.
+    function codeSpanAtCaret() {
+        var position = editor.cursorPosition;
+        if (backend.insideFence(position))
+            return {};
+        var text = backend.documentText();
+        var lineStart = text.lastIndexOf("\n", position - 1) + 1;
+        var lineEnd = text.indexOf("\n", position);
+        var span = AlibiEditing.codeSpanAt(text.slice(lineStart, lineEnd < 0 ? text.length : lineEnd),
+                                           position - lineStart);
+        if (!span)
+            return {};
+        return { start: lineStart + span.start, end: lineStart + span.end,
+                 contentStart: lineStart + span.contentStart, contentEnd: lineStart + span.contentEnd,
+                 textEnd: lineStart + span.textEnd };
+    }
+
+    // Alibi: "Link to a note…" in the page's menu: [[ ]] around the
+    // selection (or empty) with the caret before the closing brackets, so
+    // the picker opens on what was selected.
+    function insertWikiLink() {
+        editor.forceActiveFocus();
+        var selected = editor.rawText().slice(editor.selectionStart, editor.selectionEnd);
+        EditorMutations.replaceRange(editor, editor.selectionStart, editor.selectionEnd,
+                                     "[[" + selected + "]]", 2 + selected.length, 2 + selected.length);
+    }
+
+    // Alibi: opens the page's menu at a point in the window, or under the
+    // caret (from the keyboard).
+    function openPageMenu(scenePoint) {
+        if (win.noNoteOpen)
+            return;
+        if (!scenePoint) {
+            var rect = editor.cursorRectangle;
+            scenePoint = editor.mapToItem(null, rect.x, rect.y + rect.height);
+        }
+        pageMenu.openAt(null, scenePoint);
     }
 
     // Alt+Up/Down: the caret's line, or every line the selection touches,
@@ -986,9 +1127,22 @@ ApplicationWindow {
     Shortcut { sequence: "Ctrl+Alt+5"; enabled: editor.activeFocus; onActivated: win.setHeading(5) }
     Shortcut { sequence: "Ctrl+Alt+6"; enabled: editor.activeFocus; onActivated: win.setHeading(6) }
 
+    // Alibi: the page's menu from the keyboard, under the caret.
+    Shortcut {
+        sequences: ["Menu", "Shift+F10"]
+        enabled: editor.activeFocus
+        onActivated: win.openPageMenu(null)
+    }
+
     // Alibi: back and forward between notes followed by their links.
-    Shortcut { sequence: "Alt+Left"; enabled: win.backPlaces.length > 0; onActivated: win.goBack() }
-    Shortcut { sequence: "Alt+Right"; enabled: win.forwardPlaces.length > 0; onActivated: win.goForward() }
+    Shortcut { sequence: "Ctrl+Alt+Left"; enabled: win.backPlaces.length > 0; onActivated: win.goBack() }
+    Shortcut { sequence: "Ctrl+Alt+Right"; enabled: win.forwardPlaces.length > 0; onActivated: win.goForward() }
+
+    // Alibi: Alt+← and Alt+→ step between the notes, the page and the
+    // outline. A panel that was closed opens for the visit and closes
+    // again once the page has the keyboard back.
+    Shortcut { sequence: "Alt+Left"; enabled: !win.noNoteOpen || win.keyboardArea() === "outline"; onActivated: win.stepArea(-1) }
+    Shortcut { sequence: "Alt+Right"; enabled: !win.noNoteOpen || win.keyboardArea() === "notes"; onActivated: win.stepArea(1) }
     TapHandler {
         acceptedButtons: Qt.BackButton | Qt.ForwardButton
         onTapped: function(point, button) {
@@ -1246,8 +1400,21 @@ ApplicationWindow {
             }
         }
     }
-    onSidebarOpenChanged: if (layoutSettings.item) (layoutSettings.item as Settings).setValue("sidebarOpen", sidebarOpen)
-    onOutlineOpenChanged: if (layoutSettings.item) (layoutSettings.item as Settings).setValue("outlineOpen", outlineOpen)
+    // Alibi: how writing behaves, remembered the same way.
+    Loader {
+        id: editingSettings
+        active: win.vaultRef !== null
+        sourceComponent: Settings {
+            category: "editing"
+            Component.onCompleted: {
+                var stored = value("settleTodos", false);
+                win.settleTodos = stored === true || stored === "true";
+            }
+        }
+    }
+    onSettleTodosChanged: if (editingSettings.item) (editingSettings.item as Settings).setValue("settleTodos", settleTodos)
+    onSidebarOpenChanged: if (layoutSettings.item && !sidebarVisiting) (layoutSettings.item as Settings).setValue("sidebarOpen", sidebarOpen)
+    onOutlineOpenChanged: if (layoutSettings.item && !outlineVisiting) (layoutSettings.item as Settings).setValue("outlineOpen", outlineOpen)
     // Kept once the drag is over, not on every step of it.
     function rememberWidths() {
         if (!layoutSettings.item)
@@ -1358,6 +1525,7 @@ ApplicationWindow {
         editorFont: backend.editorFont
         sidebarOpen: win.sidebarOpen
         outlineOpen: win.outlineOpen
+        settleTodos: win.settleTodos
         sidebarAvailable: win.vaultRef !== null
         outlineAvailable: win.outlineRef !== null
         sync: win.syncRef
@@ -1370,6 +1538,7 @@ ApplicationWindow {
         onResetText: backend.resetTextSize()
         onSidebarToggled: function(open) { win.sidebarOpen = open; }
         onOutlineToggled: function(open) { win.outlineOpen = open; }
+        onSettleTodosToggled: function(on) { win.settleTodos = on; }
         onShortcutsRequested: shortcutsDialog.open()
         onClosed: editor.forceActiveFocus()
     }
@@ -1418,7 +1587,7 @@ ApplicationWindow {
                 onCreatedNote: function(path) { win.openDraft(path); }
                 onRenamed: function(oldPath, newPath) { win.noteRenamed(oldPath, newPath); }
                 onTrashed: function(path) { win.noteTrashed(path); }
-                onDoneWithKeyboard: editor.forceActiveFocus()
+                onDoneWithKeyboard: win.backToPage()
             }
         }
 
@@ -1526,6 +1695,7 @@ ApplicationWindow {
         }
 
         OutlinePanel {
+            id: outlineDock
             objectName: "outlineDock"
             anchors.right: parent.right
             anchors.top: parent.top
@@ -1536,10 +1706,12 @@ ApplicationWindow {
             visible: win.outlineShown
             headings: win.outlineHeadings
             cursorPosition: editor.cursorPosition
+            wordCount: backend.wordCount
             onHeadingChosen: function(position, textStart) {
                 win.outlineDrawerOpen = false;
                 win.goToHeading(position, textStart);
             }
+            onDoneWithKeyboard: win.backToPage()
         }
 
         // With every tab closed, the page says how to get a note back.
@@ -1938,8 +2110,8 @@ ApplicationWindow {
 
                 function wrapSelection(marker) {
                     forceActiveFocus();
-                    EditorMutations.toggleWrap(editor, marker,
-                                               backend.emphasisSpanAt(cursorPosition, marker));
+                    EditorMutations.toggleWrap(editor, marker, marker === "`" ? win.codeSpanAtCaret()
+                                               : backend.emphasisSpanAt(cursorPosition, marker));
                 }
 
                 function insertLink() {
@@ -2297,7 +2469,12 @@ ApplicationWindow {
                 // follows the link and leaves the caret where it was) or a drag.
                 property bool linkPressed: false
                 property int caretBeforeLinkPress: -1
-                onActiveFocusChanged: Qt.callLater(updateLinkTyped)
+                onActiveFocusChanged: {
+                    Qt.callLater(updateLinkTyped);
+                    // Alibi: back on the page, a panel opened for a visit closes.
+                    if (activeFocus)
+                        win.endVisits();
+                }
 
                 // What the picker offers: notes by name, or after a "#" the
                 // headings of the note named (this one when none is).
@@ -2479,6 +2656,22 @@ ApplicationWindow {
                         editor.hoveredWikiLink = "";
                         editor.linkReady = false;
                         editor.overTodoBox = false;
+                    }
+                }
+
+                // Alibi: a right click opens the page's menu, the caret moved
+                // there first unless it lands in the selection.
+                TapHandler {
+                    objectName: "pageMenuOpener"
+                    acceptedButtons: Qt.RightButton
+                    onTapped: function(point) {
+                        var x = point.position.x, y = point.position.y;
+                        var at = editor.positionAt(x, y);
+                        if (at < editor.selectionStart || at > editor.selectionEnd
+                                || editor.selectionStart === editor.selectionEnd)
+                            editor.cursorPosition = at;
+                        editor.forceActiveFocus();
+                        win.openPageMenu(editor.mapToItem(null, x, y));
                     }
                 }
 
@@ -2717,6 +2910,160 @@ ApplicationWindow {
             onClosed: editor.forceActiveFocus()
         }
 
+        // Alibi: the page's right-click menu, in Folio's look: the clipboard
+        // as a row of buttons, then the inline styles, then what the line is. A ✓ marks what is
+        // so at the caret already; choosing it takes it away again.
+        UiMenu {
+            id: pageMenu
+            objectName: "pageMenu"
+            ticks: true
+            // What is so at the caret, read as the menu opens.
+            property var kind: ({ heading: 0, list: "", quote: false })
+            property bool inFence: false
+            property bool selected: false
+            property var styled: ({})
+
+            onAboutToShow: {
+                var text = backend.documentText();
+                var position = editor.cursorPosition;
+                var lineStart = text.lastIndexOf("\n", position - 1) + 1;
+                var lineEnd = text.indexOf("\n", position);
+                var line = text.slice(lineStart, lineEnd < 0 ? text.length : lineEnd);
+                var lines = text.split("\n");
+                inFence = AlibiEditing.fenceAround(lines, win.lineIndexAt(text, position)) !== null;
+                kind = AlibiEditing.lineKind(line);
+                selected = editor.selectionStart !== editor.selectionEnd;
+                var has = function(span) { return span !== null && span !== undefined && span.start !== undefined; };
+                styled = {
+                    bold: has(backend.emphasisSpanAt(position, "**")),
+                    italic: has(backend.emphasisSpanAt(position, "*")),
+                    strike: has(backend.emphasisSpanAt(position, "~~")),
+                    code: has(win.codeSpanAtCaret())
+                };
+            }
+            onClosed: editor.forceActiveFocus()
+
+            // The clipboard as a row of buttons, above the styles. Out of
+            // the arrow keys' way: Ctrl+X, C and V do the same.
+            Item {
+                id: clipboardRow
+                width: pageMenu.availableWidth
+                implicitWidth: 3 * Math.round(36 * theme.textScale) + 16
+                implicitHeight: Math.round(36 * theme.textScale) + 8
+
+                Row {
+                    anchors.fill: parent
+                    anchors.leftMargin: 4
+                    anchors.rightMargin: 4
+                    anchors.topMargin: 2
+                    anchors.bottomMargin: 6
+
+                    component ClipButton: IconButton {
+                        width: (clipboardRow.width - 8) / 3
+                        height: parent.height
+                    }
+                    ClipButton {
+                        objectName: "menuCut"
+                        glyph: "cut"
+                        text: qsTr("Cut") + "  (Ctrl+X)"
+                        enabled: pageMenu.selected
+                        onClicked: { editor.cut(); pageMenu.close(); }
+                    }
+                    ClipButton {
+                        objectName: "menuCopy"
+                        glyph: "copy"
+                        text: qsTr("Copy") + "  (Ctrl+C)"
+                        enabled: pageMenu.selected
+                        onClicked: { editor.copy(); pageMenu.close(); }
+                    }
+                    ClipButton {
+                        objectName: "menuPaste"
+                        glyph: "paste"
+                        text: qsTr("Paste") + "  (Ctrl+V)"
+                        enabled: editor.canPaste
+                        onClicked: {
+                            pageMenu.close();
+                            if (!editor.pasteClipboardUrlAsMarkdownLink())
+                                editor.pasteClipboardAsPlainText();
+                        }
+                    }
+                }
+            }
+            UiMenuLine {}
+            UiMenuItem {
+                text: qsTr("Bold")
+                keys: "Ctrl+B"
+                ticked: pageMenu.styled.bold === true
+                enabled: !pageMenu.inFence
+                onTriggered: editor.wrapSelection("**")
+            }
+            UiMenuItem {
+                text: qsTr("Italic")
+                keys: "Ctrl+I"
+                ticked: pageMenu.styled.italic === true
+                enabled: !pageMenu.inFence
+                onTriggered: editor.wrapSelection("*")
+            }
+            UiMenuItem {
+                text: qsTr("Strikethrough")
+                keys: "Ctrl+Shift+X"
+                ticked: pageMenu.styled.strike === true
+                enabled: !pageMenu.inFence
+                onTriggered: editor.wrapSelection("~~")
+            }
+            UiMenuItem {
+                text: qsTr("Code")
+                ticked: pageMenu.styled.code === true
+                enabled: !pageMenu.inFence
+                onTriggered: editor.wrapSelection("`")
+            }
+            UiMenuItem {
+                text: qsTr("Link…")
+                keys: "Ctrl+K"
+                enabled: !pageMenu.inFence
+                onTriggered: editor.insertLink()
+            }
+            UiMenuItem {
+                text: qsTr("Link to a note…")
+                keys: "[["
+                shown: win.vaultRef !== null
+                enabled: !pageMenu.inFence
+                onTriggered: win.insertWikiLink()
+            }
+            UiMenuLine {}
+            UiMenuItem {
+                text: qsTr("Bullet list")
+                enabled: !pageMenu.inFence
+                ticked: pageMenu.kind.list === "bullet"
+                onTriggered: win.turnLines("bullet")
+            }
+            UiMenuItem {
+                text: qsTr("Numbered list")
+                enabled: !pageMenu.inFence
+                ticked: pageMenu.kind.list === "numbered"
+                onTriggered: win.turnLines("numbered")
+            }
+            UiMenuItem {
+                text: qsTr("Todo")
+                enabled: !pageMenu.inFence
+                ticked: pageMenu.kind.list === "todo"
+                onTriggered: win.turnLines("todo")
+            }
+            UiMenuItem {
+                text: qsTr("Quote")
+                enabled: !pageMenu.inFence
+                ticked: pageMenu.kind.quote
+                onTriggered: win.turnLines("quote")
+            }
+            UiMenuItem {
+                text: qsTr("Code block")
+                ticked: pageMenu.inFence
+                onTriggered: win.toggleCodeBlock()
+            }
+        }
+
+        // Alibi: in the outline's foot while the outline is shown; here
+        // only when it isn't.
         Label {
             id: wordCountLabel
             anchors.right: parent.right
@@ -2724,7 +3071,7 @@ ApplicationWindow {
             anchors.rightMargin: 12 + win.outlineWidth
             anchors.bottomMargin: 10
             text: qsTr("%n Words", "", backend.wordCount)
-            visible: !win.noNoteOpen
+            visible: !win.noNoteOpen && !win.outlineShown
             color: win.mutedColor
             font.family: theme.fontFamily
             font.pixelSize: win.chromeSize(12)

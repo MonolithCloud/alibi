@@ -52,6 +52,20 @@ class EditingTest {
                 JSONObject().put("text", it.text).put("start", it.start).put("end", it.end)
             }
         }
+        "lineKind" -> Editing.lineKind(a.getString(0)).let {
+            JSONObject().put("heading", it.heading).put("list", it.list).put("quote", it.quote)
+        }
+        "turnLines" -> JSONArray(Editing.turnLines(a.getJSONArray(0).strings(), a.getString(1)))
+        "fenceAround" -> Editing.fenceAround(a.getJSONArray(0).strings(), a.getInt(1))?.let {
+            JSONObject().put("open", it.open).put("close", it.close)
+        }
+        "toggleCodeBlock" -> Editing.toggleCodeBlock(a.getJSONArray(0).strings(), a.getInt(1), a.getInt(2)).let {
+            JSONObject().put("lines", JSONArray(it.lines)).put("first", it.first).put("last", it.last)
+        }
+        "codeSpanAt" -> Editing.codeSpanAt(a.getString(0), a.getInt(1))?.let {
+            JSONObject().put("start", it.start).put("end", it.end).put("contentStart", it.contentStart)
+                .put("contentEnd", it.contentEnd).put("textEnd", it.textEnd)
+        }
         else -> throw AssertionError("No Kotlin port of $fn")
     }
 

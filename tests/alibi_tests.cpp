@@ -1809,7 +1809,14 @@ private slots:
         };
         const auto text = [&] { return editor->property("text").toString(); };
 
-        // The space inside the open box: ticked, and to the bottom of its list.
+        // Alibi: by default a ticked box stays where it is, and unticked again.
+        click(3);
+        QCOMPARE(text(), QStringLiteral("- [x] open\n- [x] done\nnot - [ ] a box"));
+        click(3);
+        QCOMPARE(text(), QStringLiteral("- [ ] open\n- [x] done\nnot - [ ] a box"));
+        // With the setting on, the space inside the open box: ticked, and to
+        // the bottom of its list.
+        window->setProperty("settleTodos", true);
         click(3);
         QCOMPARE(text(), QStringLiteral("- [x] done\n- [x] open\nnot - [ ] a box"));
         // A done box's bracket: unticked, and up to the end of the open ones.

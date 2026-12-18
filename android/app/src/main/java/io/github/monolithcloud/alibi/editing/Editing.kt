@@ -213,4 +213,146 @@ object Editing {
         }.sortedWith(compareBy<Pair<Int, T>> { it.first }.thenComparator { a, b -> collator.compare(name(a.second), name(b.second)) })
             .take(limit).map { it.second }
     }
+
+    /** A line taken apart, as the desktop's lineParts does it for its right-click menu. */
+    data class LineParts(
+        val indent: String, val quote: String, val heading: Int, val inner: String,
+        val marker: String, val box: String, val body: String,
+    )
+
+    private val quotedPattern = Regex("""^(\s*)((?:>[ \t]?)*)(.*)$""")
+
+    fun lineParts(line: String): LineParts {
+        val m = quotedPattern.find(line)!!.groupValues
+        var body = m[3]
+        var heading = 0
+        headingPattern.find(body)?.groupValues?.let { heading = it[2].length; body = it[3] }
+        var inner = ""
+        var marker = ""
+        var box = ""
+        val todo = todoPattern.find(body)?.groupValues
+        val item = itemPattern.find(body)?.groupValues
+        if (todo != null) {
+            inner = todo[1]; marker = todo[2]; box = todo[4]; body = todo[5].replaceFirst(Regex("""^[ \t]"""), "")
+        } else if (item != null) {
+            inner = item[1]; marker = item[2]; body = item[4]
+        }
+        return LineParts(m[1], m[2], heading, inner, marker, box, body)
+    }
+
+    private fun listKind(p: LineParts) = when {
+        p.box.isNotEmpty() -> "todo"
+        p.marker.isEmpty() -> ""
+        p.marker[0].isDigit() -> "numbered"
+        else -> "bullet"
+    }
+
+    data class LineKind(val heading: Int, val list: String, val quote: Boolean)
+
+    /** What the menu ticks for a line: heading level, list kind ("bullet", "numbered", "todo", ""), quoted. */
+    fun lineKind(line: String): LineKind = lineParts(line).let { LineKind(it.heading, listKind(it), it.quote.isNotEmpty()) }
+
+    /**
+     * The lines become [kind] ("paragraph", "bullet", "numbered", "todo",
+     * "quote"), or lose it when they all are that already: see the desktop's
+     * turnLines.
+     */
+    fun turnLines(lines: List<String>, kind: String): List<String> {
+        val parts = lines.map(::lineParts)
+        val filled = parts.filterIndexed { i, _ -> lines[i].isNotBlank() }
+        val undo = kind != "paragraph" && filled.isNotEmpty() && filled.all {
+            if (kind == "quote") it.quote.isNotEmpty() else listKind(it) == kind
+        }
+        val numbers = mutableMapOf<String, Int>()
+        val styled = filled.firstOrNull { listKind(it) != "bullet" && it.marker.firstOrNull()?.isDigit() == true }
+        val close = styled?.marker?.takeLast(1) ?: "."
+        return lines.mapIndexed { i, line ->
+            val p = parts[i]
+            val lead = p.indent + p.quote + p.inner
+            when {
+                line.isBlank() && filled.isNotEmpty() -> line
+                kind == "paragraph" -> p.body
+                kind == "quote" -> when {
+                    undo -> line.replaceFirst(Regex("""^(\s*)>[ \t]?"""), "$1")
+                    p.quote.isNotEmpty() -> line
+                    else -> "> $line"
+                }
+                undo -> if (kind == "todo") lead + p.marker + " " + p.body else lead + p.body
+                kind == "bullet" -> lead + (if (p.marker in setOf("-", "+", "*")) p.marker else "-") + " " + p.body
+                kind == "numbered" -> {
+                    val n = (numbers[lead] ?: 0) + 1
+                    numbers[lead] = n
+                    "$lead$n$close ${p.body}"
+                }
+                else -> lead + p.marker.ifEmpty { "-" } + " [" + p.box.ifEmpty { " " } + "] " + p.body
+            }
+        }
+    }
+
+    data class Fence(val open: Int, val close: Int)
+
+    private val fencePattern = Regex("""^ {0,3}(`{3,}|~{3,})""")
+
+    /** The fenced code block line [index] is part of, fences included; close is lines.size when unclosed. */
+    fun fenceAround(lines: List<String>, index: Int): Fence? {
+        var open = -1
+        var marker = ""
+        for ((i, line) in lines.withIndex()) {
+            val fence = fencePattern.find(line)
+            if (open < 0) {
+                if (i > index || (fence == null && i == index)) return null
+                if (fence != null) {
+                    val run = fence.groupValues[1]
+                    if (!(run[0] == '`' && line.indexOf('`', fence.value.length) >= 0)) {
+                        open = i
+                        marker = run
+                    }
+                }
+            } else if (fence != null) {
+                val run = fence.groupValues[1]
+                if (run[0] == marker[0] && run.length >= marker.length && line.substring(fence.value.length).isBlank()) {
+                    if (index <= i) return Fence(open, i)
+                    open = -1
+                }
+            }
+        }
+        return if (open >= 0) Fence(open, lines.size) else null
+    }
+
+    data class CodeBlock(val lines: List<String>, val first: Int, val last: Int)
+
+    /** Lines [first] to [last] go into a fenced block, or out of the one they are in. */
+    fun toggleCodeBlock(lines: List<String>, first: Int, last: Int): CodeBlock {
+        val fence = fenceAround(lines, first)
+        if (fence != null) {
+            val inside = lines.subList(fence.open + 1, fence.close)
+            val after = lines.subList(0, fence.open) + inside + lines.subList(minOf(lines.size, fence.close + 1), lines.size)
+            val at = maxOf(0, minOf(fence.open, after.size - 1))
+            return CodeBlock(after, at, at + maxOf(0, inside.size - 1))
+        }
+        return CodeBlock(
+            lines.subList(0, first) + "```" + lines.subList(first, last + 1) + "```" + lines.subList(last + 1, lines.size),
+            first + 1, last + 1,
+        )
+    }
+
+    /** The `code` span the caret ([column]) is in or against, as the toggles take a span; null for none. */
+    fun codeSpanAt(line: String, column: Int): Format.Span? {
+        fun runAt(i: Int): Int { var n = 0; while (line.getOrNull(i + n) == '`') ++n; return n }
+        var at = line.indexOf('`')
+        while (at >= 0) {
+            val size = runAt(at)
+            var close = -1
+            var next = line.indexOf('`', at + size)
+            while (next >= 0) {
+                val run = runAt(next)
+                if (run == size) { close = next; break }
+                next = line.indexOf('`', next + run)
+            }
+            if (close < 0) { at = line.indexOf('`', at + size); continue }
+            if (column >= at && column <= close + size) return Format.Span(at, close + size, at + size, close, close)
+            at = line.indexOf('`', close + size)
+        }
+        return null
+    }
 }

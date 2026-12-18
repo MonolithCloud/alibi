@@ -114,6 +114,10 @@ Item {
         case "audio": return "M4 10v4M8 7v10M12 4v16M16 8v8M20 11v2"
         case "check": return "M5 12l5 5 9-10"
         case "close": return "M6 6l12 12M18 6L6 18"
+        // Alibi: the page menu's clipboard row.
+        case "cut": return circle(6.5, 17.5, 2.5) + circle(17.5, 17.5, 2.5) + "M8.3 15.7L18 4M15.7 15.7L6 4"
+        case "copy": return box(9, 9, 11, 11, r) + "M15 9V5a1 1 0 0 0-1-1H5a1 1 0 0 0-1 1v9a1 1 0 0 0 1 1h4"
+        case "paste": return box(5, 5, 14, 16, r) + box(9, 3, 6, 4, r / 2)
         default: return page()
         }
     }

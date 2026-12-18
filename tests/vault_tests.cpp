@@ -3,7 +3,9 @@
 // vault in it. Omawrite's tests stay in alibi_tests.cpp, unchanged as far as
 // possible, so upstream changes to them merge cleanly.
 
+#include <QClipboard>
 #include <QDir>
+#include <QGuiApplication>
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QTcpServer>
@@ -1710,12 +1712,12 @@ private slots:
         const QString ideasText = read(ideas);
         QTRY_COMPARE(editor->property("cursorPosition").toInt(), int(ideasText.indexOf("Later on")));
 
-        // Alt+Left goes back to where the link was followed from, and
-        // Alt+Right on to where it led.
-        QTest::keyClick(window, Qt::Key_Left, Qt::AltModifier);
+        // Ctrl+Alt+Left goes back to where the link was followed from, and
+        // Ctrl+Alt+Right on to where it led.
+        QTest::keyClick(window, Qt::Key_Left, Qt::ControlModifier | Qt::AltModifier);
         QTRY_COMPARE(tabs.currentPath(), home);
         QTRY_COMPARE(editor->property("cursorPosition").toInt(), 1);
-        QTest::keyClick(window, Qt::Key_Right, Qt::AltModifier);
+        QTest::keyClick(window, Qt::Key_Right, Qt::ControlModifier | Qt::AltModifier);
         QTRY_COMPARE(tabs.currentPath(), ideas);
         QTRY_COMPARE(editor->property("cursorPosition").toInt(), int(ideasText.indexOf("Later on")));
         // The mouse's back button too.
@@ -1943,6 +1945,236 @@ private slots:
         QVERIFY2(warnings.isEmpty(), qPrintable(warnings.join(QLatin1Char('\n'))));
     }
 
+    // Alt+Left and Alt+Right step from the page to the notes and the
+    // outline and back; a panel that was closed opens for the visit only.
+    void altArrowsStepBetweenThePanels() {
+        QTemporaryDir dir;
+        const QString a = dir.filePath(QStringLiteral("a.md")), b = dir.filePath(QStringLiteral("b.md"));
+        QVERIFY(write(a, "# One\nalpha\n\n## Two\nbeta\n\n## Three\ngamma\n"));
+        QVERIFY(write(b, "second\n"));
+        SyncthingProvider sync;
+        Vault vault(&sync);
+        vault.setPath(dir.path());
+        TabList tabs;
+        Backend backend;
+        QQmlEngine engine;
+        engine.rootContext()->setContextProperty(QStringLiteral("backend"), &backend);
+        Theme folioTheme(QStringLiteral("/nonexistent/theme"), nullptr, QStringLiteral("/bin/false"),
+                    QStringLiteral("/nonexistent/socket"));
+        engine.rootContext()->setContextProperty(QStringLiteral("theme"), &folioTheme);
+        engine.rootContext()->setContextProperty(QStringLiteral("vault"), &vault);
+        engine.rootContext()->setContextProperty(QStringLiteral("tabs"), &tabs);
+        Outline outline;
+        engine.rootContext()->setContextProperty(QStringLiteral("outline"), &outline);
+        QQmlComponent component(&engine, QUrl::fromLocalFile(QFINDTESTDATA("../src/Main.qml")));
+        QVERIFY2(component.isReady(), qPrintable(component.errorString()));
+        QScopedPointer<QObject> object(component.create());
+        auto *window = qobject_cast<QQuickWindow *>(object.data());
+        QVERIFY(window);
+        window->resize(1400, 820);
+        window->show();
+        QVERIFY(QTest::qWaitForWindowExposed(window));
+        window->requestActivate();
+        QVERIFY(QTest::qWaitForWindowActive(window));
+        QMetaObject::invokeMethod(window, "openNote", Q_ARG(QVariant, a), Q_ARG(QVariant, false));
+        QTRY_COMPARE(tabs.currentPath(), a);
+        auto *editor = window->findChild<QQuickItem *>(QStringLiteral("sourceEditor"));
+        QVERIFY(editor);
+        QTRY_VERIFY(editor->hasActiveFocus());
+        const auto area = [&] {
+            QVariant result;
+            QMetaObject::invokeMethod(window, "keyboardArea", Q_RETURN_ARG(QVariant, result));
+            return result.toString();
+        };
+
+        // Both panels closed: Alt+Right opens the outline for a visit, on
+        // the heading being written; Down and Enter go to the next one, and
+        // the outline closes again behind the caret.
+        window->setProperty("sidebarOpen", false);
+        window->setProperty("outlineOpen", false);
+        editor->setProperty("cursorPosition", int(backend.documentText().indexOf("beta")));
+        QTest::qWait(500); // the outline follows the text after a pause
+        QTest::keyClick(window, Qt::Key_Right, Qt::AltModifier);
+        QTRY_COMPARE(area(), QStringLiteral("outline"));
+        QVERIFY(window->property("outlineOpen").toBool());
+        auto *list = window->findChild<QQuickItem *>(QStringLiteral("outlineList"));
+        QVERIFY(list);
+        QCOMPARE(list->property("currentIndex").toInt(), 1);
+        QTest::keyClick(window, Qt::Key_Down);
+        QTest::keyClick(window, Qt::Key_Return);
+        QTRY_COMPARE(area(), QStringLiteral("page"));
+        QCOMPARE(editor->property("cursorPosition").toInt(), int(backend.documentText().indexOf("Three")));
+        QTRY_VERIFY(!window->property("outlineOpen").toBool());
+
+        // Alt+Left to the notes and Alt+Right back: the caret where it was,
+        // the notes closed again. Alt+Left in the notes goes nowhere.
+        editor->setProperty("cursorPosition", 3);
+        QTest::keyClick(window, Qt::Key_Left, Qt::AltModifier);
+        QTRY_COMPARE(area(), QStringLiteral("notes"));
+        QVERIFY(window->property("sidebarOpen").toBool());
+        QTest::keyClick(window, Qt::Key_Left, Qt::AltModifier);
+        QCOMPARE(area(), QStringLiteral("notes"));
+        QTest::keyClick(window, Qt::Key_Right, Qt::AltModifier);
+        QTRY_COMPARE(area(), QStringLiteral("page"));
+        QCOMPARE(editor->property("cursorPosition").toInt(), 3);
+        QTRY_VERIFY(!window->property("sidebarOpen").toBool());
+
+        // Opening a note from the notes counts as going back to the page.
+        QTest::keyClick(window, Qt::Key_Left, Qt::AltModifier);
+        QTRY_COMPARE(area(), QStringLiteral("notes"));
+        auto *tree = window->findChild<QQuickItem *>(QStringLiteral("vaultTree"));
+        QVERIFY(tree);
+        tree->setProperty("currentIndex", vault.rowOf(b));
+        QTest::keyClick(window, Qt::Key_Return);
+        QTRY_COMPARE(tabs.currentPath(), b);
+        QTRY_COMPARE(area(), QStringLiteral("page"));
+        QTRY_VERIFY(!window->property("sidebarOpen").toBool());
+
+        // A panel that was open stays open, and Escape also comes back.
+        window->setProperty("outlineOpen", true);
+        QMetaObject::invokeMethod(window, "openNote", Q_ARG(QVariant, a), Q_ARG(QVariant, false));
+        QTRY_COMPARE(tabs.currentPath(), a);
+        QTRY_VERIFY(editor->hasActiveFocus());
+        QTest::keyClick(window, Qt::Key_Right, Qt::AltModifier);
+        QTRY_COMPARE(area(), QStringLiteral("outline"));
+        QTest::keyClick(window, Qt::Key_Escape);
+        QTRY_COMPARE(area(), QStringLiteral("page"));
+        QVERIFY(window->property("outlineOpen").toBool());
+
+        // Whatever the keyboard lands on comes into view, however the lists
+        // and the page were scrolled with the mouse before.
+        QString longNote;
+        for (int i = 0; i < 60; ++i)
+            longNote += QStringLiteral("## Heading %1\nsome text\n\n").arg(i);
+        const QString c = dir.filePath(QStringLiteral("c.md"));
+        QVERIFY(write(c, longNote.toUtf8()));
+        for (int i = 0; i < 60; ++i)
+            QVERIFY(write(dir.filePath(QStringLiteral("n%1.md").arg(i, 2, 10, QLatin1Char('0'))), "x\n"));
+        QMetaObject::invokeMethod(window, "openNote", Q_ARG(QVariant, c), Q_ARG(QVariant, false));
+        QTRY_COMPARE(tabs.currentPath(), c);
+        QTRY_VERIFY(editor->hasActiveFocus());
+        editor->setProperty("cursorPosition", 0);
+        QTest::qWait(500);
+        QTRY_COMPARE(list->property("count").toInt(), 60);
+        const auto inView = [](QQuickItem *view) {
+            auto *row = view->property("currentItem").value<QQuickItem *>();
+            const qreal top = view->property("contentY").toReal();
+            return row && row->y() >= top - 1 && row->y() + row->height() <= top + view->height() + 1;
+        };
+        const auto scrollToEnd = [](QQuickItem *view) {
+            view->setProperty("contentY", view->property("contentHeight").toReal() - view->height());
+        };
+        scrollToEnd(list);
+        QTest::keyClick(window, Qt::Key_Right, Qt::AltModifier);
+        QTRY_COMPARE(area(), QStringLiteral("outline"));
+        QCOMPARE(list->property("currentIndex").toInt(), 0);
+        QTRY_VERIFY(inView(list));
+        QTest::keyClick(window, Qt::Key_End);
+        QTRY_VERIFY(inView(list));
+        QTest::keyClick(window, Qt::Key_Home);
+        QTRY_VERIFY(inView(list));
+
+        // Back on the page, with the page scrolled away from the caret.
+        auto *page = window->findChild<QQuickItem *>(QStringLiteral("editorScroll"));
+        QVERIFY(page);
+        scrollToEnd(page);
+        QVERIFY(page->property("contentY").toReal() > 500);
+        QTest::keyClick(window, Qt::Key_Left, Qt::AltModifier);
+        QTRY_COMPARE(area(), QStringLiteral("page"));
+        QTRY_VERIFY(page->property("contentY").toReal() < 100);
+
+        // The notes too: the open note's row, with the list at its end.
+        QTRY_VERIFY(tree->property("count").toInt() > 60);
+        scrollToEnd(tree);
+        QTest::keyClick(window, Qt::Key_Left, Qt::AltModifier);
+        QTRY_COMPARE(area(), QStringLiteral("notes"));
+        QCOMPARE(tree->property("currentIndex").toInt(), vault.rowOf(c));
+        QTRY_VERIFY(inView(tree));
+    }
+
+    // The page's right-click menu: it ticks what is so at the caret, and
+    // its entries (mouse or keyboard) turn the line into something else.
+    void pageMenuTicksAndTurnsLines() {
+        Backend backend;
+        QQmlEngine engine;
+        QStringList warnings;
+        connect(&engine, &QQmlEngine::warnings, this, [&](const QList<QQmlError> &errors) {
+            for (const QQmlError &error : errors)
+                warnings << error.toString();
+        });
+        engine.rootContext()->setContextProperty(QStringLiteral("backend"), &backend);
+        Theme folioTheme(QStringLiteral("/nonexistent/theme"), nullptr, QStringLiteral("/bin/false"),
+                    QStringLiteral("/nonexistent/socket"));
+        engine.rootContext()->setContextProperty(QStringLiteral("theme"), &folioTheme);
+        QQmlComponent component(&engine, QUrl::fromLocalFile(QFINDTESTDATA("../src/Main.qml")));
+        QVERIFY2(component.isReady(), qPrintable(component.errorString()));
+        QScopedPointer<QObject> object(component.create());
+        auto *window = qobject_cast<QQuickWindow *>(object.data());
+        QVERIFY(window);
+        window->show();
+        QVERIFY(QTest::qWaitForWindowExposed(window));
+        window->requestActivate();
+        QVERIFY(QTest::qWaitForWindowActive(window));
+        auto *editor = qobject_cast<QQuickItem *>(window->findChild<QObject *>(QStringLiteral("sourceEditor")));
+        QObject *menu = window->findChild<QObject *>(QStringLiteral("pageMenu"));
+        QVERIFY(editor && menu);
+        QMetaObject::invokeMethod(editor, "forceActiveFocus");
+        const auto text = [&] { return editor->property("text").toString(); };
+        editor->setProperty("text", QStringLiteral("Some **bold** words\n- [ ] milk\nplain"));
+
+        // A right click in "bold" puts the caret there, and Bold is ticked.
+        editor->setProperty("cursorPosition", 0);
+        const int bold = text().indexOf(QStringLiteral("bold")) + 2;
+        QRectF rect;
+        QMetaObject::invokeMethod(editor, "positionToRectangle", Q_RETURN_ARG(QRectF, rect), Q_ARG(int, bold));
+        QTest::mouseClick(window, Qt::RightButton, {}, editor->mapToScene(rect.center()).toPoint());
+        QTRY_VERIFY(menu->property("visible").toBool());
+        QCOMPARE(editor->property("cursorPosition").toInt(), bold);
+        QVERIFY(menu->property("styled").toMap().value(QStringLiteral("bold")).toBool());
+        QVERIFY(!menu->property("styled").toMap().value(QStringLiteral("italic")).toBool());
+        // Nothing selected: Cut and Copy are greyed out.
+        auto *copy = qobject_cast<QQuickItem *>(window->findChild<QObject *>(QStringLiteral("menuCopy")));
+        QVERIFY(copy);
+        QVERIFY(!copy->isEnabled());
+        QTest::keyClick(window, Qt::Key_Escape);
+        QTRY_VERIFY(!menu->property("visible").toBool());
+
+        // With "bold" selected, the Copy button copies it and closes the menu.
+        QMetaObject::invokeMethod(editor, "select", Q_ARG(int, bold - 2), Q_ARG(int, bold + 2));
+        QTest::mouseClick(window, Qt::RightButton, {}, editor->mapToScene(rect.center()).toPoint());
+        QTRY_VERIFY(menu->property("visible").toBool());
+        QCOMPARE(editor->property("selectedText").toString(), QStringLiteral("bold"));
+        QTRY_VERIFY(copy->isEnabled());
+        QTest::mouseClick(window, Qt::LeftButton, {}, copy->mapToScene(QPointF(copy->width() / 2, copy->height() / 2)).toPoint());
+        QTRY_VERIFY(!menu->property("visible").toBool());
+        QCOMPARE(QGuiApplication::clipboard()->text(), QStringLiteral("bold"));
+
+        // From the keyboard on the todo: Turn line into › Numbered list.
+        editor->setProperty("cursorPosition", text().indexOf(QStringLiteral("milk")));
+        QTest::keyClick(window, Qt::Key_F10, Qt::ShiftModifier);
+        QTRY_VERIFY(menu->property("visible").toBool());
+        QCOMPARE(menu->property("kind").toMap().value(QStringLiteral("list")).toString(), QStringLiteral("todo"));
+        for (int i = 0; i < 4; ++i)               // up round to Code block, Quote, Todo, Numbered list
+            QTest::keyClick(window, Qt::Key_Up);
+        QTest::keyClick(window, Qt::Key_Return);
+        QTRY_COMPARE(text(), QStringLiteral("Some **bold** words\n1. milk\nplain"));
+        QTRY_VERIFY(!menu->property("visible").toBool());
+
+        // The last entry, Code block, fences the line, and again takes the fence away.
+        for (int round = 0; round < 2; ++round) {
+            editor->setProperty("cursorPosition", text().indexOf(QStringLiteral("plain")));
+            QTest::keyClick(window, Qt::Key_F10, Qt::ShiftModifier);
+            QTRY_VERIFY(menu->property("visible").toBool());
+            QTest::keyClick(window, Qt::Key_Up);
+            QTest::keyClick(window, Qt::Key_Return);
+            QTRY_COMPARE(text(), round == 0 ? QStringLiteral("Some **bold** words\n1. milk\n```\nplain\n```")
+                                            : QStringLiteral("Some **bold** words\n1. milk\nplain"));
+            QTRY_VERIFY(!menu->property("visible").toBool());
+        }
+        QVERIFY2(warnings.isEmpty() || std::all_of(warnings.cbegin(), warnings.cend(), [](const QString &w) {
+                     return w.contains(QStringLiteral("visibility")); }), qPrintable(warnings.join('\n')));
+    }
+
     void helpersWriteTodosAndHeadings() {
         Backend backend;
         QQmlEngine engine;
@@ -2007,8 +2239,17 @@ private slots:
         QMetaObject::invokeMethod(editor, "undo");
         QCOMPARE(text(), QStringLiteral("one\n\ntwo"));
 
-        // A ticked todo goes to the bottom of its list, what's nested under it
-        // along; the caret stays on its line, where the next todo comes up.
+        // By default a ticked todo stays where it is.
+        QVERIFY(!window->property("settleTodos").toBool());
+        put(QStringLiteral("- [ ] a\n- [ ] b\n- [x] old"), 6);
+        QTest::keyClick(window, Qt::Key_Return, Qt::ControlModifier);
+        QCOMPARE(text(), QStringLiteral("- [x] a\n- [ ] b\n- [x] old"));
+        QCOMPARE(editor->property("cursorPosition").toInt(), 6);
+
+        // With the setting on, a ticked todo goes to the bottom of its list,
+        // what's nested under it along; the caret stays on its line, where
+        // the next todo comes up.
+        window->setProperty("settleTodos", true);
         put(QStringLiteral("- [ ] a\n- [ ] b\n  - b's note\n- [x] old\n\nafter"), 6);
         QTest::keyClick(window, Qt::Key_Return, Qt::ControlModifier);
         QCOMPARE(text(), QStringLiteral("- [ ] b\n  - b's note\n- [x] old\n- [x] a\n\nafter"));

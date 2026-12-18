@@ -23,6 +23,9 @@
         <file alias="UiCheckBox.qml">UiCheckBox.qml</file>
         <file alias="UiScrollBar.qml">UiScrollBar.qml</file>
         <file alias="BareButton.qml">BareButton.qml</file>
+        <file alias="UiMenu.qml">UiMenu.qml</file>
+        <file alias="UiMenuItem.qml">UiMenuItem.qml</file>
+        <file alias="UiMenuLine.qml">UiMenuLine.qml</file>
         <file alias="fonts/IBMPlexMono-Regular.ttf">../fonts/IBMPlexMono-Regular.ttf</file>
         <file alias="fonts/IBMPlexMono-Italic.ttf">../fonts/IBMPlexMono-Italic.ttf</file>
         <file alias="fonts/IBMPlexMono-Bold.ttf">../fonts/IBMPlexMono-Bold.ttf</file>

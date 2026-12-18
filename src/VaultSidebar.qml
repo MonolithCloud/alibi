@@ -51,8 +51,16 @@ FocusScope {
     }
 
     function focusTree() {
-        if (tree.currentIndex < 0 && tree.count > 0)
-            tree.currentIndex = Math.max(0, vault.rowOf(root.currentPath));
+        // Alibi: on the open note's row, as the outline starts on the
+        // heading being written; the first row when the note isn't listed.
+        var open = vault.rowOf(root.currentPath);
+        if (open >= 0)
+            tree.currentIndex = open;
+        else if (tree.currentIndex < 0 && tree.count > 0)
+            tree.currentIndex = 0;
+        // Alibi: in view, however the list was scrolled with the mouse.
+        if (tree.currentIndex >= 0)
+            tree.positionViewAtIndex(tree.currentIndex, ListView.Contain);
         tree.forceActiveFocus();
     }
 

@@ -16,6 +16,7 @@ Popup {
     property real pageScale: 1
     property bool sidebarOpen: true
     property bool outlineOpen: true
+    property bool settleTodos: false
     property bool sidebarAvailable: true
     property bool outlineAvailable: true
     // The sync provider, or null when there is none.
@@ -27,6 +28,7 @@ Popup {
     signal resetText()
     signal sidebarToggled(bool open)
     signal outlineToggled(bool open)
+    signal settleTodosToggled(bool on)
     signal shortcutsRequested()
 
     function scaled(pixels) {
@@ -150,6 +152,14 @@ Popup {
                 text: qsTr("Reset")
                 onClicked: root.resetText()
             }
+        }
+
+        UiCheckBox {
+            objectName: "settingsSettleTodos"
+            Layout.fillWidth: true
+            text: qsTr("Move ticked todos to the end of their list")
+            checked: root.settleTodos
+            onToggled: root.settleTodosToggled(checked)
         }
 
         SectionLabel { text: qsTr("Panels") }
