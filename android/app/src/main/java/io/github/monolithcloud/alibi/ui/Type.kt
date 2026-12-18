@@ -35,10 +35,15 @@ class AlibiType(assets: AssetManager, val scale: Float = 1f) {
 
     /** The page's text: the desktop writes at 20 px; 18 sp reads alike in the hand. */
     val pageSize = size(18f)
+    /**
+     * IBM Plex Mono's own line (ascent and descent) in its letters' size: the
+     * desktop's line heights are proportions of that, not of the size.
+     */
+    private val plexLine = 1.3f
     /** A paragraph's line, as the desktop's Typora-like 140 %. */
-    val pageLineHeight = 1.4f
-    /** A heading's line: its larger letters fill more of it already. */
-    val headingLineHeight = 1.2f
+    val pageLineHeight = 1.4f * plexLine
+    /** A heading's line, as the desktop's 120 %: its larger letters fill more of it already. */
+    val headingLineHeight = 1.2f * plexLine
     val page get() = TextStyle(fontFamily = editor, fontSize = pageSize, lineHeight = (pageLineHeight).em)
     /** The note's name above its text, as the desktop's: the editor font, bold, half as large again. */
     val noteTitle get() = TextStyle(fontFamily = editor, fontWeight = FontWeight.Bold, fontSize = size(18f * 1.5f))

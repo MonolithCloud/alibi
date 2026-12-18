@@ -3,10 +3,10 @@ package io.github.monolithcloud.alibi.ui
 import android.os.SystemClock
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
-import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.zIndex
 import kotlin.math.abs
@@ -33,6 +33,10 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.gestures.animateScrollBy
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
@@ -63,6 +67,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.input.pointer.PointerEventPass
@@ -151,7 +156,7 @@ internal fun EditorScreen(state: AlibiState) {
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
                             IconButton("panel-left", "Notes") { openPanel(files) }
-                            Box(Modifier.weight(1f), contentAlignment = Alignment.Center) { OpenNotes(state, editor) }
+                            Box(Modifier.weight(1f)) { OpenNotes(state, editor) }
                             IconButton("panel-right", "Outline") { openPanel(outline) }
                         }
                         Box(Modifier.fillMaxWidth().height(1.dp).background(lineColor()))
@@ -234,46 +239,104 @@ private fun Panel(drawer: DrawerState, edge: Alignment, content: @Composable () 
 }
 
 /**
- * The open notes, as the desktop's tabs (src/NoteTabs.qml): the note in
- * front named in the band, a swipe along it going to the next or previous
- * tab (Ctrl+Tab). Tapped, the tabs in their order: tap one to bring it to
- * the front, its cross to close it (a dot while its words aren't written
- * yet), or hold and drag it to another place. Then a new note in a tab of
- * its own, as the tabs' +, and the last closed back again (Ctrl+Shift+T).
+ * The open notes, as the desktop's tabs (src/NoteTabs.qml): a strip along
+ * the band, the note in front over the accent line, a + beside it for a
+ * new one. Tap a tab to bring it to the front; the strip scrolls sideways
+ * when they don't all fit, and keeps the front one in view. Tapped, the
+ * front tab opens them all as a list: tap one to bring it to the front,
+ * its cross to close it (a dot while its words aren't written yet), or hold
+ * and drag it to another place; then a new note, and the last closed back
+ * again (Ctrl+Shift+T).
  */
 @Composable
 private fun OpenNotes(state: AlibiState, editor: AlibiState.Editor?) {
     val colors = MaterialTheme.colorScheme
     val type = LocalType.current
-    val chrome = LocalChrome.current
     val density = LocalDensity.current
     var open by remember { mutableStateOf(false) }
-    val swipe = with(density) { 48.dp.toPx() }
-    Box {
-        Row(
-            Modifier.clip(RoundedCornerShape(chrome.rowRadius.dp))
-                .pointerInput(Unit) {
-                    var travelled = 0f
-                    detectHorizontalDragGestures(
-                        onDragStart = { travelled = 0f },
-                        onDragEnd = { if (abs(travelled) > swipe) state.cycleTab(if (travelled < 0) 1 else -1) },
-                    ) { _, dx -> travelled += dx }
-                }
-                .clickable { open = true }
-                .semantics { contentDescription = "Open notes" }
-                .testTag("tabs")
-                .padding(horizontal = 12.dp, vertical = 8.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
+    val strip = rememberLazyListState()
+    val frontPath = editor?.note?.file?.path
+    val frontIndex = state.tabs.indexOf(frontPath)
+    // The front tab in view, however the strip was scrolled.
+    LaunchedEffect(frontIndex, state.tabs.size) {
+        if (frontIndex < 0) return@LaunchedEffect
+        val seen = strip.layoutInfo.visibleItemsInfo.firstOrNull { it.index == frontIndex }
+        val end = strip.layoutInfo.viewportEndOffset
+        if (seen == null || seen.offset < 0 || seen.offset + seen.size > end) {
+            if (seen != null && seen.offset > 0) strip.animateScrollBy((seen.offset + seen.size - end).toFloat())
+            else strip.animateScrollToItem(frontIndex)
+        }
+    }
+    Box(Modifier.fillMaxWidth().testTag("tabs")) {
+        if (state.tabs.isEmpty()) {
             Text(
-                editor?.title?.ifBlank { "Untitled" } ?: "No note open", Modifier.widthIn(max = 220.dp),
-                color = if (editor != null) colors.onSurface else colors.onSurfaceVariant,
-                fontSize = type.row, fontWeight = FontWeight.Bold,
-                maxLines = 1, overflow = TextOverflow.Ellipsis,
+                "No note open", Modifier.align(Alignment.Center).clickable { open = true }.testTag("front-tab")
+                    .padding(horizontal = 12.dp, vertical = 8.dp),
+                color = colors.onSurfaceVariant, fontSize = type.row,
             )
-            if (state.tabs.size > 1) Text("${state.tabs.size}", color = colors.onSurfaceVariant, fontSize = type.small)
-            Glyph("down", colors.onSurfaceVariant, size = 14.dp)
+        }
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Box(Modifier.weight(1f).height(56.dp)) {
+            LazyRow(Modifier.fillMaxSize(), state = strip, verticalAlignment = Alignment.CenterVertically) {
+                items(state.tabs, key = { it }) { path ->
+                    val front = path == frontPath
+                    val name = if (front) editor!!.title.ifBlank { "Untitled" } else File(path).nameWithoutExtension
+                    Box(
+                        Modifier.fillMaxHeight()
+                            .clickable { if (front) open = true else state.showTab(path) }
+                            .semantics { contentDescription = if (front) "Open notes" else name }
+                            .testTag(if (front) "front-tab" else "strip-tab"),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Row(
+                            Modifier.padding(horizontal = 12.dp),
+                            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
+                            Text(
+                                // As wide as the name, up to a point: a long one is cut short.
+                                name, Modifier.widthIn(max = 140.dp),
+                                color = if (front) colors.onSurface else colors.onSurfaceVariant,
+                                fontSize = type.row, fontWeight = if (front) FontWeight.Bold else FontWeight.Normal,
+                                maxLines = 1, overflow = TextOverflow.Ellipsis,
+                            )
+                            if (front && editor!!.modified) Box(Modifier.size(6.dp).clip(RoundedCornerShape(3.dp)).background(colors.onSurfaceVariant))
+                        }
+                        // As wide as the tab it sits under (the strip measures its tabs unbounded).
+                        if (front) Box(Modifier.matchParentSize(), contentAlignment = Alignment.BottomCenter) {
+                            Box(Modifier.fillMaxWidth().height(2.dp).background(colors.primary))
+                        }
+                    }
+                }
+            }
+            // More tabs past either end: the strip fades out there under a chevron,
+            // and a tap on it turns the strip by most of its width.
+            val scope = rememberCoroutineScope()
+            for (after in listOf(false, true)) {
+                val more = if (after) strip.canScrollForward else strip.canScrollBackward
+                if (!more) continue
+                val fade = listOf(colors.surface, colors.surface, colors.surface.copy(alpha = 0f))
+                Box(
+                    Modifier.align(if (after) Alignment.CenterEnd else Alignment.CenterStart)
+                        .width(36.dp).fillMaxHeight()
+                        .background(Brush.horizontalGradient(if (after) fade.reversed() else fade))
+                        // The strip turning is the answer to the tap: no ripple on the fade.
+                        .clickable(remember { MutableInteractionSource() }, indication = null) {
+                            val page = strip.layoutInfo.viewportSize.width * 0.8f
+                            scope.launch { strip.animateScrollBy(if (after) page else -page) }
+                        }
+                        .semantics { contentDescription = if (after) "More tabs after" else "More tabs before" },
+                    contentAlignment = if (after) Alignment.CenterEnd else Alignment.CenterStart,
+                ) { Glyph(if (after) "forward" else "back", colors.onSurfaceVariant, size = 16.dp) }
+            }
+            }
+            // A new note in a tab of its own, as the desktop's + after its tabs;
+            // outside the strip, so it is never scrolled away.
+            if (state.tabs.isNotEmpty()) Box(
+                Modifier.size(44.dp).clip(RoundedCornerShape(LocalChrome.current.rowRadius.dp))
+                    .clickable { state.newNote() }
+                    .semantics { contentDescription = "New note in a tab" },
+                contentAlignment = Alignment.Center,
+            ) { Glyph("plus", colors.onSurfaceVariant, size = 18.dp) }
         }
         FolioMenu(expanded = open, onDismiss = { open = false }) {
             Column(Modifier.widthIn(min = 260.dp, max = 320.dp)) {

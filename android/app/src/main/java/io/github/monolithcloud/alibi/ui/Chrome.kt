@@ -66,9 +66,9 @@ fun BandTitle(text: String, modifier: Modifier = Modifier) {
     )
 }
 
-/** A glyph to tap, lit with the accent wash while [lit]. */
+/** A glyph to tap, lit with the accent wash while [lit]; [tint] colours the glyph alone. */
 @Composable
-fun IconButton(glyph: String, description: String, lit: Boolean = false, onClick: () -> Unit) {
+fun IconButton(glyph: String, description: String, lit: Boolean = false, tint: Color? = null, onClick: () -> Unit) {
     val chrome = LocalChrome.current
     val accent = MaterialTheme.colorScheme.primary
     Box(
@@ -79,7 +79,7 @@ fun IconButton(glyph: String, description: String, lit: Boolean = false, onClick
             .semantics { contentDescription = description },
         contentAlignment = Alignment.Center,
     ) {
-        Glyph(glyph, if (lit) accent else MaterialTheme.colorScheme.onSurfaceVariant, size = 20.dp)
+        Glyph(glyph, tint ?: if (lit) accent else MaterialTheme.colorScheme.onSurfaceVariant, size = 20.dp)
     }
 }
 

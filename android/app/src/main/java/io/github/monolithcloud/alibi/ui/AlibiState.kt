@@ -1,5 +1,9 @@
 package io.github.monolithcloud.alibi.ui
 
+import io.github.monolithcloud.alibi.sync.SyncStatus
+import io.github.monolithcloud.alibi.sync.Syncthing
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import android.content.Context
 import android.os.Environment
 import android.os.FileObserver
@@ -381,8 +385,35 @@ class AlibiState(
         rescan()
     }
 
+    /** Whether a ticked todo moves to the end of its list, as the desktop's setting of that name; off, as there. */
+    var settleTodos by mutableStateOf(prefs.getBoolean("settleTodos", false))
+        private set
+    fun changeSettleTodos(on: Boolean) { settleTodos = on; prefs.edit().putBoolean("settleTodos", on).apply() }
+
+    /** Syncthing-Fork's API key, copied from its settings: without it, only whether it runs. */
+    var syncKey by mutableStateOf(prefs.getString("syncKey", "")!!)
+        private set
+    fun changeSyncKey(key: String) { syncKey = key.trim(); prefs.edit().putString("syncKey", syncKey).apply() }
+    var sync by mutableStateOf(SyncStatus("off"))
+        private set
+    /** When the vault was last seen in step with the others, in milliseconds. */
+    var lastSynced by mutableStateOf<Long?>(null)
+        private set
+    private val syncthing = Syncthing()
+
+    /** Asks Syncthing how things stand; off the main thread. */
+    suspend fun refreshSync() {
+        val key = syncKey
+        val status = withContext(Dispatchers.IO) { syncthing.status(key, vault.root) }
+        if (key != syncKey) return
+        sync = status
+        if (status.state == "idle") lastSynced = System.currentTimeMillis()
+    }
+
     /** One open note: its text, and whether the file changed underneath it. */
     inner class Editor(val note: NoteFile, val fresh: Boolean) {
+        val settleTodos get() = this@AlibiState.settleTodos
+
         var text by mutableStateOf(TextFieldValue(note.load()))
             private set
         var title by mutableStateOf(note.file.nameWithoutExtension)
@@ -449,12 +480,12 @@ class AlibiState(
             return false
         }
 
-        /** Ticks or unticks the todo on the line at [lineStart], and lets its list settle. */
+        /** Ticks or unticks the todo on the line at [lineStart], and lets its list settle when that's on. */
         private fun tick(old: TextFieldValue, lineStart: Int) {
             val lines = old.text.split('\n')
             val index = old.text.substring(0, lineStart).count { it == '\n' }
             val toggled = lines.toMutableList().also { it[index] = Editing.toggleTodo(it[index]) }
-            val settled = Editing.settleTodos(toggled, listOf(index))
+            val settled = Editing.settleTodos(toggled, if (settleTodos) listOf(index) else emptyList())
             // The caret keeps its place in its line, wherever the line went.
             val caret = old.selection.start
             val caretLine = old.text.substring(0, caret).count { it == '\n' }

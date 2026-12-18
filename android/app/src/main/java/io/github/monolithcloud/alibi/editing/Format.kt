@@ -147,43 +147,48 @@ object Format {
         Editing.setHeading(line, if (level >= 6) 0 else level + 1)
     }
 
-    private val item = Regex("""^(\s*)([-+*]|\d+[.)])(\s+)""")
     private val todo = Regex("""^(\s*)([-+*]|\d+[.)])(\s+)\[([ xX])\](?=\s|$)""")
 
+
     /**
-     * The lines become a bullet list, or a numbered one when [numbered]
-     * (a todo keeps its box); lines that are all that kind of list already
-     * become plain text again, boxes and all.
+     * The bar's list and quote keys, as the desktop's menu turns lines
+     * (Editing.turnLines, from AlibiEditing.js): the lines become [kind]
+     * ("bullet", "numbered", "todo", "quote", "paragraph"), or lose it when
+     * they all are that already. The caret keeps to its text.
      */
-    fun toggleList(s: State, numbered: Boolean): State {
+    fun turnLines(s: State, kind: String): State {
         val range = lineRange(s)
-        val lines = s.text.substring(range.first, range.last + 1).split('\n')
-        val filled = lines.filter { it.isNotBlank() }
-        fun isKind(line: String): Boolean {
-            val marker = item.find(line)?.groupValues?.get(2) ?: return false
-            return marker[0].isDigit() == numbered
-        }
-        val remove = filled.isNotEmpty() && filled.all(::isKind)
-        var number = 0
-        return rewriteLines(s) { _, line ->
-            // Blank lines between items stay blank; a new, empty line starts the list.
-            if (line.isBlank() && filled.isNotEmpty()) return@rewriteLines line
-            val m = item.find(line)
-            val indent = m?.groupValues?.get(1) ?: line.takeWhile { it == ' ' || it == '\t' }
-            val rest = if (m != null) line.substring(m.range.last + 1) else line.substring(indent.length)
-            when {
-                remove -> indent + rest.replaceFirst(Regex("""^\[[ xX]\](\s|$)"""), "")
-                numbered -> indent + "${++number}. " + rest
-                else -> "$indent- $rest"
-            }
-        }
+        val turned = Editing.turnLines(s.text.substring(range.first, range.last + 1).split('\n'), kind)
+        return rewriteLines(s) { i, _ -> turned[i] }
     }
 
     /**
-     * The todo button: on a todo it ticks or unticks it, and the list settles
-     * as on the desktop; any other line becomes a todo.
+     * The code block key, as the desktop's menu: the lines go into a fenced
+     * block, or out of the one they are in. A selection stays on the code,
+     * the caret on its letter.
      */
-    fun toggleTodo(s: State): State {
+    fun toggleCodeBlock(s: State): State {
+        val lines = s.text.split('\n')
+        fun lineOf(position: Int) = s.text.substring(0, position).count { it == '\n' }
+        val first = lineOf(s.start)
+        val last = lineOf(if (s.end > s.start && s.text[s.end - 1] == '\n') s.end - 1 else s.end)
+        val result = Editing.toggleCodeBlock(lines, first, last)
+        val after = result.lines
+        fun lineStart(index: Int) = after.take(index).sumOf { it.length + 1 }
+        val text = after.joinToString("\n")
+        if (s.end > s.start) return State(text, lineStart(result.first), lineStart(result.last) + after[result.last].length)
+        val caretLine = lineOf(s.start)
+        val column = s.start - (s.text.lastIndexOf('\n', s.start - 1) + 1)
+        val line = (caretLine + if (after.size > lines.size) 1 else -1).coerceIn(result.first, result.last)
+        return State(text, lineStart(line) + minOf(column, after[line].length))
+    }
+
+    /**
+     * The todo button: on a todo it ticks or unticks it, and with [settle]
+     * the list settles as on the desktop (its "Move ticked todos to the end
+     * of their list", off by default); any other line becomes a todo.
+     */
+    fun toggleTodo(s: State, settle: Boolean = false): State {
         val range = lineRange(s)
         val firstLine = s.text.substring(0, range.first).count { it == '\n' }
         val wasTodo = mutableListOf<Int>()
@@ -191,7 +196,7 @@ object Format {
             if (todo.containsMatchIn(line)) wasTodo += firstLine + i
             Editing.toggleTodo(line)
         }
-        if (wasTodo.isEmpty()) return toggled
+        if (wasTodo.isEmpty() || !settle) return toggled
         val lines = toggled.text.split('\n')
         val settled = Editing.settleTodos(lines, wasTodo)
         fun place(position: Int): Int {
@@ -204,19 +209,6 @@ object Format {
         return State(settled.lines.joinToString("\n"), place(toggled.start), place(toggled.end))
     }
 
-    /** The lines become a quote, or plain again when they all are one. */
-    fun toggleQuote(s: State): State {
-        val range = lineRange(s)
-        val lines = s.text.substring(range.first, range.last + 1).split('\n').filter { it.isNotBlank() }
-        val remove = lines.isNotEmpty() && lines.all { it.trimStart().startsWith(">") }
-        return rewriteLines(s) { _, line ->
-            when {
-                line.isBlank() && lines.isNotEmpty() -> line
-                remove -> line.replaceFirst(Regex("""^(\s*)>\s?"""), "$1")
-                else -> "> $line"
-            }
-        }
-    }
 
     /**
      * A link to the note [insert] (as Vault.linkTargets writes it) in place of

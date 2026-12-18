@@ -34,6 +34,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.TextRange
@@ -55,14 +56,11 @@ fun VaultScreen(state: AlibiState) {
     // A folder just made is named at once, as on the desktop.
     LaunchedEffect(state.naming) { state.naming?.let { renaming = it; state.naming = null } }
 
+    var settings by remember { mutableStateOf(false) }
+    WatchSync(state)
+
     Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surface)) {
-        Band(
-            title = { BandTitle("Alibi", Modifier.weight(1f)) },
-            actions = {
-                IconButton("folder-new", "New folder") { state.newFolder() }
-                IconButton("note-new", "New note") { state.newNote() }
-            },
-        )
+        Box(Modifier.weight(1f)) {
         if (state.rows.isEmpty()) {
             Box(Modifier.fillMaxSize().padding(32.dp), contentAlignment = Alignment.Center) {
                 Text(
@@ -86,7 +84,25 @@ fun VaultScreen(state: AlibiState) {
                 )
             }
         }
+        // Rows scrolling off the bottom fade out above the footer, as the desktop's do.
+        Box(
+            Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(24.dp)
+                .background(Brush.verticalGradient(listOf(Color.Transparent, MaterialTheme.colorScheme.surface))),
+        )
+        }
+        // The panel's own buttons along its foot, as the desktop's (src/VaultSidebar.qml).
+        Row(
+            Modifier.fillMaxWidth().padding(top = 4.dp, bottom = 12.dp).testTag("drawer-footer"),
+            horizontalArrangement = Arrangement.spacedBy(12.dp, Alignment.CenterHorizontally),
+        ) {
+            IconButton("note-new", "New note") { state.newNote() }
+            IconButton("folder-new", "New folder") { state.newFolder() }
+            IconButton("settings", "Settings") { settings = true }
+            SyncButton(state) { settings = true }
+        }
     }
+
+    if (settings) SettingsDialog(state, onClose = { settings = false })
 
     renaming?.let { entry -> RenameDialog(entry, state, onClose = { renaming = null }) }
     trashing?.let { entry ->

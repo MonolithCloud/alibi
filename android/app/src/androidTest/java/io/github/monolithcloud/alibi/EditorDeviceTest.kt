@@ -30,6 +30,8 @@ import androidx.compose.ui.test.swipeUp
 import androidx.compose.ui.test.swipeRight
 import androidx.compose.ui.test.swipeLeft
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.hasContentDescription
+import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.assertIsNotDisplayed
 import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.assertTextEquals
@@ -151,6 +153,12 @@ class EditorDeviceTest {
         shot("01-tree")
         open("Styles")
         shot("02-styles")
+        // A heading takes one line, as on the desktop: no empty one under it,
+        // and the caret at its end stays on it.
+        val shown = layout(page)
+        assertEquals(0, shown.getLineForOffset(text.indexOf("\n## ")))
+        assertEquals(1, shown.getLineForOffset(text.indexOf("## ")))
+        assertEquals(3, shown.getLineForOffset(text.indexOf("Some")))
     }
 
     @Test fun wearsTheDesktopTheme() {
@@ -205,6 +213,39 @@ class EditorDeviceTest {
         compose.onNodeWithText("Archive").assertExists()
     }
 
+    @Test fun theDrawersFootAndSettings() {
+        theme()
+        notes()
+        // No title above the tree; the panel's buttons along its foot.
+        compose.onNodeWithText("Alibi").assertDoesNotExist()
+        compose.onNodeWithTag("drawer-footer").assertIsDisplayed()
+        compose.onNodeWithContentDescription("New folder").assertIsDisplayed()
+        compose.onNodeWithContentDescription("Settings").assertIsDisplayed()
+        // Syncthing is asked how things stand: the sync button shows once it answers or doesn't.
+        compose.waitUntil(8000) { state.sync.state != "off" }
+        shot("23-drawer-foot")
+        compose.onNodeWithContentDescription("New note").performClick()
+        compose.waitUntil(3000) { !visible("tree") }
+        assertTrue(state.editor!!.fresh)
+        notes()
+        compose.onNodeWithContentDescription("Settings").performClick()
+        compose.waitUntil(3000) { visible("settings") }
+        compose.onNodeWithTag("settings-sync-state").assertIsDisplayed()
+        shot("24-settings")
+        // The todo setting, kept.
+        assertTrue(!state.settleTodos)
+        compose.onNodeWithTag("settings-settle-todos").performClick()
+        compose.waitForIdle()
+        assertTrue(state.settleTodos)
+        // A key Syncthing doesn't know: refused, and said so.
+        compose.onNodeWithTag("settings-sync-key").performTextInput("not-a-key")
+        compose.waitUntil(10000) { state.sync.state == "error" || state.sync.state == "unavailable" }
+        assertEquals("not-a-key", state.syncKey)
+        shot("25-settings-key")
+        compose.onNodeWithText("Done").performClick()
+        compose.waitUntil(3000) { !visible("settings") }
+    }
+
     private fun key(name: String) {
         // The bar scrolls: a key past its edge is scrolled to first, as a thumb would.
         compose.onNodeWithContentDescription(name).performScrollTo().performClick()
@@ -222,7 +263,7 @@ class EditorDeviceTest {
         open("Long")
         // The title heads the page; the band names the note.
         compose.onNodeWithTag("title").assertTextEquals("Long")
-        compose.onNodeWithTag("tabs").assertTextContains("Long", substring = true)
+        compose.onNodeWithTag("front-tab").assertTextContains("Long", substring = true)
         shot("15-band")
 
         // The outline, from the band's right: a heading chosen is scrolled to.
@@ -247,14 +288,14 @@ class EditorDeviceTest {
         assertEquals(listOf(File(vault, "Home.md").path), state.tabs)
 
         // The open notes: a new one in a tab of its own, after the one in front.
-        compose.onNodeWithTag("tabs").performClick()
+        compose.onNodeWithTag("front-tab").performClick()
         compose.onNodeWithText("New note").performClick()
         compose.waitForIdle()
         assertEquals(2, state.tabs.size)
         val fresh = state.tabs[1]
         assertEquals(fresh, state.editor!!.note.file.path)
         keys("Shopping")
-        compose.onNodeWithTag("tabs").performClick()
+        compose.onNodeWithTag("front-tab").performClick()
         compose.waitUntil(3000) { visible("tab") }
         shot("19-tabs")
         // Back to Home: the new note keeps its tab and its words.
@@ -263,12 +304,12 @@ class EditorDeviceTest {
         assertEquals(File(vault, "Home.md").path, state.editor!!.note.file.path)
         assertEquals("Shopping", File(fresh).readText())
         // A tab closed in front gives way to its neighbour; the last closed leaves the list.
-        compose.onNodeWithTag("tabs").performClick()
+        compose.onNodeWithTag("front-tab").performClick()
         compose.onNodeWithContentDescription("Close Home").performClick()
         compose.waitForIdle()
         assertEquals(listOf(fresh), state.tabs)
         assertEquals(fresh, state.editor!!.note.file.path)
-        compose.onNodeWithTag("tabs").performClick()
+        compose.onNodeWithTag("front-tab").performClick()
         compose.onNodeWithContentDescription("Close " + File(fresh).nameWithoutExtension).performClick()
         // With no tab left, the page stays, and says so.
         compose.waitUntil(3000) { visible("no-note") }
@@ -277,6 +318,10 @@ class EditorDeviceTest {
     }
 
     private fun path(name: String) = File(vault, name).path
+
+    /** A tab in the band's strip, not the one in front. */
+    private fun stripTab(name: String) =
+        compose.onNode(hasTestTag("strip-tab") and hasContentDescription(name))
 
     @Test fun tabsAsOnTheDesktop() {
         note("Long.md", "Some words.\n".repeat(80))
@@ -293,31 +338,32 @@ class EditorDeviceTest {
         compose.waitUntil(3000) { !visible("tree") }
         assertEquals(listOf(path("Home.md"), path("Long.md"), path("Other.md")), state.tabs)
 
-        // A swipe along the band's name goes round the tabs, as Ctrl+Tab.
-        compose.onNodeWithTag("tabs").performTouchInput { swipeLeft() }
+        // The strip along the band: a tap brings a tab to the front.
+        stripTab("Home").performClick()
         compose.waitForIdle()
         assertEquals(path("Home.md"), state.editor!!.note.file.path)
-        compose.onNodeWithTag("tabs").performTouchInput { swipeRight() }
+        stripTab("Other").performClick()
         compose.waitForIdle()
         assertEquals(path("Other.md"), state.editor!!.note.file.path)
-        compose.onNodeWithTag("tabs").performTouchInput { swipeRight() }
+        stripTab("Long").performClick()
         compose.waitForIdle()
         assertEquals(path("Long.md"), state.editor!!.note.file.path)
+        shot("20-strip")
 
         // A tab comes back scrolled as it was left.
         compose.onNodeWithTag("title").assertIsDisplayed()
         compose.onNodeWithTag("page").performTouchInput { swipeUp() }
         compose.waitForIdle()
         compose.onNodeWithTag("title").assertIsNotDisplayed()
-        compose.onNodeWithTag("tabs").performTouchInput { swipeLeft() }
+        stripTab("Home").performClick()
         compose.waitForIdle()
-        compose.onNodeWithTag("tabs").performTouchInput { swipeRight() }
+        stripTab("Long").performClick()
         compose.waitForIdle()
         assertEquals(path("Long.md"), state.editor!!.note.file.path)
         compose.onNodeWithTag("title").assertIsNotDisplayed()
 
         // Held and dragged down a row, a tab takes the next one's place.
-        compose.onNodeWithTag("tabs").performClick()
+        compose.onNodeWithTag("front-tab").performClick()
         compose.waitUntil(3000) { visible("tab") }
         val row = compose.onAllNodesWithTag("tab")[0].fetchSemanticsNode().size.height.toFloat()
         compose.onAllNodesWithTag("tab")[0].performTouchInput {
@@ -338,6 +384,34 @@ class EditorDeviceTest {
         compose.waitForIdle()
         assertEquals(path("Other.md"), state.editor!!.note.file.path)
         assertTrue(path("Other.md") in state.tabs)
+    }
+
+    @Test fun theStripKeepsTheFrontTabInView() {
+        val names = (1..9).map { "A rather long note name $it" }
+        names.forEach { note("$it.md", "words\n") }
+        compose.runOnUiThread { state.rescan() }
+        open("Home")
+        compose.runOnUiThread { names.forEach { state.open(File(vault, "$it.md"), newTab = true) } }
+        compose.waitForIdle()
+        assertEquals(10, state.tabs.size)
+        // The last opened is in front, at the strip's far end, and in view.
+        compose.onNodeWithTag("front-tab").assertIsDisplayed()
+        // The first, far back at the other end: in view again once in front.
+        compose.runOnUiThread { state.showTab(path("Home.md")) }
+        compose.waitForIdle()
+        compose.onNodeWithTag("front-tab").assertIsDisplayed().assertTextContains("Home", substring = true)
+        shot("22-strip-many")
+        // More tabs past the end, none before: a marker says so, and a tap on it turns the strip.
+        compose.onNodeWithContentDescription("More tabs before").assertDoesNotExist()
+        compose.onNodeWithContentDescription("More tabs after").assertIsDisplayed().performClick()
+        compose.waitForIdle()
+        compose.onNodeWithContentDescription("More tabs before").assertIsDisplayed()
+        shot("22b-strip-turned")
+        // The + after the tabs starts a new note in a tab of its own.
+        compose.onNodeWithContentDescription("New note in a tab").performClick()
+        compose.waitForIdle()
+        assertEquals(11, state.tabs.size)
+        compose.onNodeWithTag("front-tab").assertIsDisplayed()
     }
 
     @Test fun edgeSwipesOpenThePanels() {
@@ -398,6 +472,15 @@ class EditorDeviceTest {
         assertEquals("## Other text\n- [ ] milk\n- [ ] bread **fresh** now", text)
         key("Move up")
         assertEquals("## Other text\n- [ ] bread **fresh** now\n- [ ] milk", text)
+        // The desktop menu's line kinds: numbered (the box goes), and a code
+        // block on and off again, the caret staying at the line's end.
+        key("Numbered list")
+        assertEquals("## Other text\n1. bread **fresh** now\n- [ ] milk", text)
+        key("Code block")
+        assertEquals("## Other text\n```\n1. bread **fresh** now\n```\n- [ ] milk", text)
+        shot("13b-code-block")
+        key("Code block")
+        assertEquals("## Other text\n1. bread **fresh** now\n- [ ] milk", text)
         shot("13-keybar")
         screen("13-keybar-screen")
         key("Link to a note")
@@ -469,11 +552,17 @@ class EditorDeviceTest {
         compose.runOnUiThread { state.rescan() }
         open("Todos")
         tapAt(3)
-        // Ticked goes to the bottom of its list, as on the desktop.
-        assertEquals("- [ ] two\n- [x] done\n- [x] one\n", text)
+        // Ticked, it stays where it is, as on the desktop by default.
+        assertEquals("- [x] one\n- [ ] two\n- [x] done\n", text)
         // Ticked while reading: no keyboard.
         page.assertIsNotFocused()
         shot("07-ticked")
+        saved("Todos.md", text)
+        // With the desktop's "Move ticked todos to the end of their list",
+        // a ticked one goes to the bottom of its list.
+        compose.runOnUiThread { state.changeSettleTodos(true) }
+        tapAt(text.indexOf("- [ ] two") + 3)
+        assertEquals("- [x] one\n- [x] done\n- [x] two\n", text)
         saved("Todos.md", text)
     }
 }

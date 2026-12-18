@@ -28,8 +28,8 @@ class MarkdownStyle(
     h1: Color,
     h2: Color,
     val codeBackground: Color,
-    /** A heading's line height, in its own letters' size (the desktop's 120 %). */
-    private val headingLineHeight: Float = 1.2f,
+    /** A heading's line height, in its own letters' size (the desktop's 120 % of the font's line). */
+    private val headingLineHeight: Float = 1.56f,
 ) {
     private fun mix(from: Color, to: Color, amount: Float) = lerp(from, to, amount)
 
@@ -115,9 +115,20 @@ class MarkdownStyle(
         val page = if (hidden.isEmpty() && replaced.isEmpty()) TransformedText(styled, OffsetMapping.Identity)
             else cut(styled, hidden.sortedBy { it.first }, replaced)
         if (headings.isEmpty()) return page
+        // A paragraph style breaks the line where it starts and ends already, so the
+        // newlines at a heading's edges would each add an empty line under it: on the
+        // page they are zero-width spaces instead, which keeps every position.
+        val shown = page.text.text.toCharArray()
+        for ((from, to, _) in headings) {
+            for (at in listOf(from - 1, to)) {
+                if (at < 0 || at >= source.length) continue
+                val onPage = page.offsetMapping.originalToTransformed(at)
+                if (onPage < shown.size && shown[onPage] == '\n') shown[onPage] = '\u200B'
+            }
+        }
         // Paragraph styles go on the page as shown, so a hidden link never splits one.
         val lined = buildAnnotatedString {
-            append(page.text)
+            append(AnnotatedString(String(shown), page.text.spanStyles))
             for ((from, to, level) in headings) {
                 addStyle(
                     ParagraphStyle(
@@ -125,7 +136,7 @@ class MarkdownStyle(
                         lineHeightStyle = LineHeightStyle(LineHeightStyle.Alignment.Center, LineHeightStyle.Trim.None),
                     ),
                     page.offsetMapping.originalToTransformed(from),
-                    // With its newline, or that newline would start an empty paragraph of its own.
+                    // With the space after it, or that space would start a paragraph of its own.
                     page.offsetMapping.originalToTransformed(minOf(to + 1, source.length)),
                 )
             }

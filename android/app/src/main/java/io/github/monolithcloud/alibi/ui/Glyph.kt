@@ -63,6 +63,7 @@ private fun glyphPath(name: String, rounded: Boolean): String {
         "list" -> "M4 6h16M4 12h16M4 18h16"
         "settings" -> "M4 7h9M17 7h3M4 17h3M11 17h9" + circle(15f, 7f, 2f) + circle(9f, 17f, 2f)
         "sync" -> "M19.5 9A8 8 0 0 0 5.2 7.5M4.5 15a8 8 0 0 0 14.3 1.5M5 3.5v4h4M19 20.5v-4h-4"
+        "sync-off" -> "M19.5 9A8 8 0 0 0 5.2 7.5M4.5 15a8 8 0 0 0 14.3 1.5M5 3.5v4h4M19 20.5v-4h-4M4 4l16 16"
         "trash" -> "M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13"
         "close" -> "M6 6l12 12M18 6L6 18"
         // The bar over the keyboard.
@@ -70,6 +71,8 @@ private fun glyphPath(name: String, rounded: Boolean): String {
         "numbers" -> "M4 5h1.5v4M4 9h3M4 14.5q0-1 1.25-1t1.25 1q0 .8-2.5 2.5h2.5M10 7h10M10 12h10M10 17h10"
         "todo" -> box(4f, 4f, 16f, 16f, r) + "M8 12l3 3 5-6"
         "quote" -> "M5 5v14M9 7h10M9 12h10M9 17h7"
+        "code" -> "M8 8l-4 4 4 4M16 8l4 4-4 4M13.5 6l-3 12"
+        "plus" -> "M12 5v14M5 12h14"
         "wiki-link" -> "M8 5H5v14h3M16 5h3v14h-3M10 5H8v14h2M14 5h2v14h-2"
         "web-link" -> "M10 14a4 4 0 0 0 5.66 0l3-3a4 4 0 0 0-5.66-5.66l-1 1M14 10a4 4 0 0 0-5.66 0l-3 3a4 4 0 0 0 5.66 5.66l1-1"
         "up" -> "M6 15l6-6 6 6"

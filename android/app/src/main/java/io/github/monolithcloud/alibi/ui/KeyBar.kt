@@ -18,6 +18,8 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -30,18 +32,27 @@ import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.unit.dp
+import io.github.monolithcloud.alibi.editing.Editing
 import io.github.monolithcloud.alibi.editing.Format
 import io.github.monolithcloud.alibi.editing.Markup
 
 /**
  * The bar over the keyboard: what the desktop does with keys (Ctrl+B and I,
- * Ctrl+Alt+1–6, Ctrl+Enter, Alt+arrows, Ctrl+K), a tap away. It acts on
- * the selection, or the word or line at the caret, as the keys do there.
+ * Ctrl+Alt+1–6, Ctrl+Enter, Alt+arrows, Ctrl+K) and its right-click menu
+ * (lists, quote, code block, lit when the caret's line is one), a tap away.
+ * It acts on the selection, or the word or line at the caret, as there.
  */
 @Composable
 fun KeyBar(editor: AlibiState.Editor, onLink: () -> Unit) {
     val context = LocalContext.current
     val focus = LocalFocusManager.current
+    // What the caret's line is, lit on its key as the desktop's menu ticks it.
+    val words = editor.text.text
+    val caret = editor.text.selection.start
+    val lineIndex = remember(words, caret) { words.substring(0, caret.coerceIn(0, words.length)).count { it == '\n' } }
+    val lines = remember(words) { words.split('\n') }
+    val kind = remember(lines, lineIndex) { Editing.lineKind(lines.getOrElse(lineIndex) { "" }) }
+    val inFence = remember(lines, lineIndex) { Editing.fenceAround(lines, lineIndex) != null }
     Column(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surface).testTag("keybar")) {
         Box(Modifier.fillMaxWidth().height(1.dp).background(lineColor()))
         Row(
@@ -53,10 +64,11 @@ fun KeyBar(editor: AlibiState.Editor, onLink: () -> Unit) {
             Key("Italic", letter = "I", style = FontStyle.Italic) { editor.format { Format.toggleWrap(it, "*") } }
             Key("Strikethrough", letter = "S", decoration = TextDecoration.LineThrough) { editor.format { Format.toggleWrap(it, "~~") } }
             Gap()
-            Key("Bullet list", glyph = "bullets") { editor.format { Format.toggleList(it, numbered = false) } }
-            Key("Numbered list", glyph = "numbers") { editor.format { Format.toggleList(it, numbered = true) } }
-            Key("Todo", glyph = "todo") { editor.format(Format::toggleTodo) }
-            Key("Quote", glyph = "quote") { editor.format(Format::toggleQuote) }
+            Key("Bullet list", glyph = "bullets", lit = kind.list == "bullet") { editor.format { Format.turnLines(it, "bullet") } }
+            Key("Numbered list", glyph = "numbers", lit = kind.list == "numbered") { editor.format { Format.turnLines(it, "numbered") } }
+            Key("Todo", glyph = "todo", lit = kind.list == "todo") { editor.format { Format.toggleTodo(it, editor.settleTodos) } }
+            Key("Quote", glyph = "quote", lit = kind.quote) { editor.format { Format.turnLines(it, "quote") } }
+            Key("Code block", glyph = "code", lit = inFence) { editor.format(Format::toggleCodeBlock) }
             Gap()
             Key("Link to a note", glyph = "wiki-link", onClick = onLink)
             Key("Web link", glyph = "web-link") { editor.format { Format.webLink(it, clipboardUrl(context)) } }
@@ -77,17 +89,19 @@ private fun Key(
     weight: FontWeight = FontWeight.Normal,
     style: FontStyle = FontStyle.Normal,
     decoration: TextDecoration? = null,
+    lit: Boolean = false,
     onClick: () -> Unit,
 ) {
     val colors = MaterialTheme.colorScheme
     Box(
         Modifier.size(44.dp).padding(2.dp)
             .clip(RoundedCornerShape(LocalChrome.current.rowRadius.dp))
+            .background(if (lit) colors.primary.copy(alpha = 0.18f) else Color.Transparent)
             .clickable(onClick = onClick)
             .semantics { contentDescription = description },
         contentAlignment = Alignment.Center,
     ) {
-        if (glyph != null) Glyph(glyph, colors.onSurfaceVariant, size = 22.dp)
+        if (glyph != null) Glyph(glyph, if (lit) colors.primary else colors.onSurfaceVariant, size = 22.dp)
         if (letter != null) Text(
             letter, color = colors.onSurfaceVariant, fontWeight = weight, fontStyle = style,
             textDecoration = decoration, fontSize = LocalType.current.bandTitle,

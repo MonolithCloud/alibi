@@ -45,33 +45,40 @@ class FormatTest {
     }
 
     @Test fun lists() {
-        assertEquals("- milk|", show(Format.toggleList(state("milk|"), numbered = false)))
-        assertEquals("milk|", show(Format.toggleList(state("- milk|"), numbered = false)))
-        assertEquals("- ‹a\n- b›", show(Format.toggleList(state("‹a\nb›"), numbered = false)))
-        assertEquals("1. ‹a\n\n2. b›", show(Format.toggleList(state("‹- a\n\nb›"), numbered = true)))
-        assertEquals("a|", show(Format.toggleList(state("1. a|"), numbered = true)))
-        assertEquals("- a|", show(Format.toggleList(state("1. a|"), numbered = false)))
-        assertEquals("1. [ ] a|", show(Format.toggleList(state("- [ ] a|"), numbered = true)))
-        assertEquals("  a|", show(Format.toggleList(state("  - [x] a|"), numbered = false)))
-        // On a new, empty line.
-        assertEquals("a\n- |", show(Format.toggleList(state("a\n|"), numbered = false)))
-        assertEquals("a\n1. |", show(Format.toggleList(state("a\n|"), numbered = true)))
-        assertEquals("- a\n|", show(Format.toggleList(state("- a\n- |"), numbered = false)))
-        assertEquals("- a\n1. |", show(Format.toggleList(state("- a\n- |"), numbered = true)))
-    }
-
-    @Test fun todos() {
+        // The desktop menu's rules (shared cases in editing.json); here how the caret fares.
+        assertEquals("- milk|", show(Format.turnLines(state("milk|"), "bullet")))
+        assertEquals("milk|", show(Format.turnLines(state("- milk|"), "bullet")))
+        assertEquals("- ‹a\n- b›", show(Format.turnLines(state("‹a\nb›"), "bullet")))
+        assertEquals("1. ‹a\n\n2. b›", show(Format.turnLines(state("‹- a\n\nb›"), "numbered")))
+        assertEquals("a|", show(Format.turnLines(state("1. a|"), "numbered")))
+        assertEquals("- a|", show(Format.turnLines(state("1. a|"), "bullet")))
+        assertEquals("1. a|", show(Format.turnLines(state("- [ ] a|"), "numbered")))
+        assertEquals("- mi|lk", show(Format.turnLines(state("- [x] mi|lk"), "bullet")))
+        // On a new, empty line a list starts; an empty item ends it.
+        assertEquals("a\n- |", show(Format.turnLines(state("a\n|"), "bullet")))
+        assertEquals("a\n1. |", show(Format.turnLines(state("a\n|"), "numbered")))
+        assertEquals("- a\n|", show(Format.turnLines(state("- a\n- |"), "bullet")))
+        assertEquals("- a\n1. |", show(Format.turnLines(state("- a\n- |"), "numbered")))
         assertEquals("- [ ] milk|", show(Format.toggleTodo(state("milk|"))))
-        assertEquals("- [ ] eggs\n- [x] mi|lk", show(Format.toggleTodo(state("- [ ] mi|lk\n- [ ] eggs"))))
+        // Ticked, it stays where it is, unless the list settles as asked.
+        assertEquals("- [x] mi|lk\n- [ ] eggs", show(Format.toggleTodo(state("- [ ] mi|lk\n- [ ] eggs"))))
+        assertEquals("- [ ] eggs\n- [x] mi|lk", show(Format.toggleTodo(state("- [ ] mi|lk\n- [ ] eggs"), settle = true)))
         assertEquals("a\n- [ ] |", show(Format.toggleTodo(state("a\n|"))))
         assertEquals("- [ ] a\n- [ ] |", show(Format.toggleTodo(state("- [ ] a\n- |"))))
     }
 
     @Test fun quotes() {
-        assertEquals("> wise|", show(Format.toggleQuote(state("wise|"))))
-        assertEquals("wise|", show(Format.toggleQuote(state("> wise|"))))
-        assertEquals("a\n> |", show(Format.toggleQuote(state("a\n|"))))
-        assertEquals("> ‹a\n\n> b›", show(Format.toggleQuote(state("‹a\n\nb›"))))
+        assertEquals("> wise|", show(Format.turnLines(state("wise|"), "quote")))
+        assertEquals("wise|", show(Format.turnLines(state("> wise|"), "quote")))
+        assertEquals("a\n> |", show(Format.turnLines(state("a\n|"), "quote")))
+        assertEquals("> ‹a\n\n> b›", show(Format.turnLines(state("‹a\n\nb›"), "quote")))
+    }
+
+    @Test fun codeBlocks() {
+        assertEquals("a\n```\nb|\n```\nc", show(Format.toggleCodeBlock(state("a\nb|\nc"))))
+        assertEquals("a\nb|\nc", show(Format.toggleCodeBlock(state("a\n```\nb|\n```\nc"))))
+        assertEquals("```\n‹a\nb›\n```", show(Format.toggleCodeBlock(state("‹a\nb›"))))
+        assertEquals("‹a\nb›", show(Format.toggleCodeBlock(state("```\n‹a\nb›\n```"))))
     }
 
     @Test fun links() {
